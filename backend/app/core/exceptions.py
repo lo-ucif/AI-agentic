@@ -55,6 +55,26 @@ class LLMAuthenticationError(LLMError):
         )
 
 
+class LLMQuotaExceededError(LLMError):
+    """Raised when the provider account balance/quota is exhausted (e.g. HTTP 403 insufficient_user_quota)."""
+
+    def __init__(
+        self,
+        message: str = (
+            "LLM provider account quota is exhausted (insufficient_user_quota). "
+            "Please check or recharge your provider account balance."
+        ),
+        *,
+        status_code: int = 403,
+        error_code: str = "insufficient_user_quota",
+    ) -> None:
+        super().__init__(
+            message,
+            status_code=status_code,
+            error_code=error_code,
+        )
+
+
 class LLMRateLimitError(LLMError):
     """Raised when the LLM provider rejects a request due to rate limiting (429)."""
 

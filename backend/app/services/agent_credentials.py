@@ -117,14 +117,29 @@ class AgentCredentialManager:
         field: str,
         env_suffix: str,
         default: str,
+        *,
+        allow_env: bool = True,
     ) -> str:
         if field in override and override[field] is not None:
             raw = override[field]
             val = raw.get_secret_value() if isinstance(raw, SecretStr) else str(raw)
             if val.strip():
                 return val.strip()
-        env_val = os.getenv(f"{env_prefix}_{env_suffix}", "").strip()
-        return env_val if env_val else default
+        if allow_env:
+            env_val = os.getenv(f"{env_prefix}_{env_suffix}", "").strip()
+            if env_val:
+                return env_val
+        return default
+
+    def _allow_env_agent_overrides(self) -> bool:
+        """Allow .env per-agent vars unless caller built Settings with explicit non-env key/model overrides."""
+        env_key = os.getenv("LLM_API_KEY", "").strip()
+        env_model = os.getenv("LLM_MODEL", "").strip()
+        if env_key and self._settings.get_llm_api_key() != env_key:
+            return False
+        if env_model and self._settings.llm_model.strip() != env_model:
+            return False
+        return True
 
     def get_agent_config(self, agent_name: str) -> AgentCredentialConfig:
         """Resolve isolated credential configuration exclusively for `agent_name`."""
@@ -134,6 +149,7 @@ class AgentCredentialManager:
 
         prefix = cleaned.upper()
         override = dict((self._settings.agent_configs or {}).get(cleaned) or {})
+        allow_env = self._allow_env_agent_overrides()
 
         dedicated_raw = ""
         if "api_key" in override and override["api_key"] is not None:
@@ -141,14 +157,14 @@ class AgentCredentialManager:
             dedicated_raw = (
                 raw_val.get_secret_value() if isinstance(raw_val, SecretStr) else str(raw_val)
             ).strip()
-        if not dedicated_raw:
+        if not dedicated_raw and allow_env:
             dedicated_raw = os.getenv(f"{prefix}_API_KEY", "").strip()
 
         has_dedicated = bool(dedicated_raw)
         effective_key = dedicated_raw or self._settings.get_llm_api_key()
 
         provider = self._env_or_override(
-            override, prefix, "provider", "PROVIDER", self._settings.llm_provider
+            override, prefix, "provider", "PROVIDER", self._settings.llm_provider, allow_env=allow_env
         )
         base_url = self._env_or_override(
             override,
@@ -157,9 +173,10 @@ class AgentCredentialManager:
             "BASE_URL",
             self._settings.resolve_llm_base_url()
             or DEFAULT_PROVIDER_BASE_URLS.get(provider.strip().lower(), ""),
+            allow_env=allow_env,
         ).rstrip("/")
         model = self._env_or_override(
-            override, prefix, "model", "MODEL", self._settings.llm_model
+            override, prefix, "model", "MODEL", self._settings.llm_model, allow_env=allow_env
         )
 
         default_in = DEFAULT_AGENT_INPUT_BUDGETS.get(cleaned, 1400)
@@ -169,10 +186,10 @@ class AgentCredentialManager:
         )
 
         max_in_raw = self._env_or_override(
-            override, prefix, "max_input_tokens", "INPUT_TOKEN_BUDGET", str(default_in)
+            override, prefix, "max_input_tokens", "INPUT_TOKEN_BUDGET", str(default_in), allow_env=allow_env
         )
         max_out_raw = self._env_or_override(
-            override, prefix, "max_output_tokens", "MAX_TOKENS", str(default_out)
+            override, prefix, "max_output_tokens", "MAX_TOKENS", str(default_out), allow_env=allow_env
         )
         max_conc_raw = self._env_or_override(
             override,
@@ -180,6 +197,7 @@ class AgentCredentialManager:
             "max_concurrent_requests",
             "MAX_CONCURRENT",
             str(self._settings.llm_max_concurrent_per_key),
+            allow_env=allow_env,
         )
 
         try:

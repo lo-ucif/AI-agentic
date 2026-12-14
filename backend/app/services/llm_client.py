@@ -27,6 +27,7 @@ from app.core.exceptions import (
     LLMInvalidModelError,
     LLMJSONValidationError,
     LLMProviderError,
+    LLMQuotaExceededError,
     LLMRateLimitError,
     LLMRequestTooLargeError,
     LLMTimeoutError,
@@ -124,6 +125,37 @@ def _extract_json_validation_details(
     if raw_code:
         err_code = raw_code
     return is_json_err, err_code, failed_gen
+
+
+def _extract_quota_error_details(
+    exc: APIStatusError,
+    api_key: str,
+) -> tuple[bool, str, str]:
+    """Detect provider account-balance or quota-exhausted 403 errors (e.g. TokenRouter insufficient_user_quota)."""
+    body: dict[str, Any] = {}
+    response = getattr(exc, "response", None)
+    if response is not None:
+        try:
+            parsed = response.json()
+            if isinstance(parsed, dict):
+                body = parsed
+        except Exception:
+            body = {}
+
+    err_obj = body.get("error") if isinstance(body.get("error"), dict) else {}
+    raw_code = str(err_obj.get("code") or "").strip().lower()
+    raw_msg = str(body.get("message") or err_obj.get("message") or str(exc))
+    safe_msg = sanitize_error_message(raw_msg, api_key)
+    lowered = safe_msg.lower()
+
+    is_quota = (
+        raw_code in {"insufficient_user_quota", "insufficient_quota", "quota_exceeded"}
+        or "insufficient_user_quota" in lowered
+        or "account quota is running low" in lowered
+        or "recharge" in lowered
+        or "insufficient quota" in lowered
+    )
+    return is_quota, (raw_code or "insufficient_user_quota"), safe_msg
 
 
 def _looks_like_too_large(message: str) -> bool:
@@ -296,10 +328,28 @@ class LLMClient:
         def _invoke_once() -> Any:
             try:
                 return self._client.chat.completions.create(**create_kwargs)
-            except (AuthenticationError, PermissionDeniedError) as exc:
+            except AuthenticationError as exc:
                 logger.warning("LLM authentication failed for provider=%s", self._provider)
                 raise LLMAuthenticationError(
                     "Authentication failed with the configured LLM provider. "
+                    "Please verify your API key and account permissions."
+                ) from exc
+            except PermissionDeniedError as exc:
+                is_quota, err_code, safe_detail = _extract_quota_error_details(exc, self._api_key)
+                if is_quota:
+                    logger.warning(
+                        "LLM account quota exhausted provider=%s code=%s",
+                        self._provider,
+                        err_code,
+                    )
+                    raise LLMQuotaExceededError(
+                        f"Provider account quota exhausted ({err_code}): {safe_detail}",
+                        status_code=403,
+                        error_code=err_code,
+                    ) from exc
+                logger.warning("LLM permission denied for provider=%s", self._provider)
+                raise LLMAuthenticationError(
+                    "Permission denied by the configured LLM provider. "
                     "Please verify your API key and account permissions."
                 ) from exc
             except RateLimitError as exc:
@@ -390,7 +440,20 @@ class LLMClient:
                         "LLM rate limit exceeded (429). Please wait before retrying or check your quota.",
                         retry_after=retry_after,
                     ) from exc
-                if status_code in (401, 403):
+                if status_code == 403:
+                    is_quota, err_code, safe_detail = _extract_quota_error_details(
+                        exc, self._api_key
+                    )
+                    if is_quota:
+                        raise LLMQuotaExceededError(
+                            f"Provider account quota exhausted ({err_code}): {safe_detail}",
+                            status_code=403,
+                            error_code=err_code,
+                        ) from exc
+                    raise LLMAuthenticationError(
+                        "Permission denied by the configured LLM provider."
+                    ) from exc
+                if status_code == 401:
                     raise LLMAuthenticationError(
                         "Authentication failed with the configured LLM provider."
                     ) from exc

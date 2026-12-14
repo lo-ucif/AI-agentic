@@ -10,6 +10,7 @@ from openai import (
     AuthenticationError,
     BadRequestError,
     NotFoundError,
+    PermissionDeniedError,
     RateLimitError,
 )
 from PIL import Image
@@ -30,6 +31,7 @@ from app.core.exceptions import (
     LLMEmptyResponseError,
     LLMInvalidModelError,
     LLMJSONValidationError,
+    LLMQuotaExceededError,
     LLMRateLimitError,
     LLMRequestTooLargeError,
     LLMTimeoutError,
@@ -157,6 +159,20 @@ def test_tokenrouter_error_handling_matrix() -> None:
     with pytest.raises(LLMAuthenticationError) as e_auth:
         _run_with_sdk_error(AuthenticationError("Unauthorized", response=auth_resp, body=None))
     assert "tr-secret-" not in e_auth.value.message
+
+    # 1b. HTTP 403 TokenRouter insufficient_user_quota (must NOT misreport as auth failure)
+    quota_resp = httpx.Response(
+        403,
+        json={
+            "error": {"message": "Forbidden.", "type": "api_error", "code": "insufficient_user_quota"},
+            "message": "Your account quota is running low ($0.00), Please recharge to continue.",
+        },
+        request=req,
+    )
+    with pytest.raises(LLMQuotaExceededError) as e_quota:
+        _run_with_sdk_error(PermissionDeniedError("Forbidden", response=quota_resp, body=None))
+    assert e_quota.value.error_code == "insufficient_user_quota"
+    assert "recharge" in e_quota.value.message.lower()
 
     # 2. Invalid API key reported via 400
     bad_key_resp = httpx.Response(400, json={"error": {"message": "Invalid API key provided"}}, request=req)
