@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 01 — Project Setup** (environment, modular backend skeleton, health check endpoint, and setup verification tests).
+> **Current Status:** **Phase 02 — LLM API Integration** (provider-independent OpenAI-compatible LLM client, service layer, `/api/v1/llm/status` & `/api/v1/llm/test` endpoints, and unit/integration tests).
 
 ---
 
@@ -24,10 +24,11 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 
 ## Technologies Used
 
-### Backend (Phase 01)
+### Backend (Phases 01–02)
 - **Python 3.11+** (tested with Python 3.13 via `uv`)
 - **uv** — fast Python environment and dependency manager
 - **FastAPI** & **Uvicorn** — API framework and ASGI server
+- **OpenAI Python SDK (`openai`)** — provider-independent OpenAI-compatible LLM client
 - **Pydantic** & **python-dotenv** — configuration and data modeling
 - **OpenCV (`opencv-python`)** & **Pillow** — image loading and processing
 - **pytesseract** — Python wrapper for Tesseract OCR
@@ -47,11 +48,18 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 ├── backend/
 │   ├── app/
 │   │   ├── __init__.py
-│   │   ├── main.py              # FastAPI entry point (/health)
-│   │   ├── api/                 # API routes (future phases)
+│   │   ├── main.py              # FastAPI entry point (/health + /api/v1)
+│   │   ├── api/
+│   │   │   ├── __init__.py
+│   │   │   └── routes.py        # LLM status & test endpoints
 │   │   ├── core/
 │   │   │   ├── __init__.py
-│   │   │   └── config.py        # Application settings (.env)
+│   │   │   ├── config.py        # Application & LLM settings (.env)
+│   │   │   └── exceptions.py    # Custom LLM exceptions & key sanitization
+│   │   ├── services/
+│   │   │   ├── __init__.py
+│   │   │   ├── llm_client.py    # OpenAI-compatible client wrapper
+│   │   │   └── llm_service.py   # High-level text generation & connection check
 │   │   ├── agents/              # 7 specialized AI agents (future phases)
 │   │   ├── vision/              # Image & OCR modules (future phases)
 │   │   ├── checks/              # Accessibility & heuristic checks (future phases)
@@ -60,7 +68,10 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   └── reports/             # Report generation (future phases)
 │   ├── tests/
 │   │   ├── __init__.py
-│   │   └── test_setup.py        # Phase 01 setup verification tests
+│   │   ├── test_setup.py        # Phase 01 setup verification tests
+│   │   ├── test_llm_config.py   # Phase 02 config & sanitization unit tests
+│   │   ├── test_llm_client.py   # Phase 02 mocked LLMClient & error tests
+│   │   └── test_llm_service.py  # Phase 02 service, API & optional live test
 │   ├── data/
 │   │   └── examples/            # Sample inputs for future phases
 │   ├── .env.example             # Environment variable template
@@ -141,30 +152,41 @@ The API server will start at `http://127.0.0.1:8000`.
 
 ---
 
-## Verifying the Health Endpoint
+## Verifying the Endpoints
 
-With the server running, open a second PowerShell terminal and run:
+With the server running, open a second PowerShell terminal (or visit `http://127.0.0.1:8000/docs` in your browser for Swagger UI):
 
+### Health Check
 ```powershell
 Invoke-RestMethod -Uri "http://127.0.0.1:8000/health"
 ```
 
-Expected response:
+### LLM Status (does not expose API key)
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/llm/status"
+```
 
-```json
-{
-    "status": "ok",
-    "project": "Usability Evaluator",
-    "phase": "01"
-}
+### LLM Connection Test
+```powershell
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/llm/test" `
+  -ContentType "application/json" `
+  -Body '{"prompt": "Explain what usability means in UI/UX design."}'
 ```
 
 ---
 
 ## Running Tests
 
-From the `backend` directory:
+From the `backend` directory (runs mocked unit tests without consuming API credits):
 
 ```powershell
 uv run pytest -v
+```
+
+To run the optional live integration test using your configured `backend/.env`:
+
+```powershell
+$env:RUN_LLM_INTEGRATION = "1"
+uv run pytest tests/test_llm_service.py -k test_manual_live_llm_integration -v
+Remove-Item Env:RUN_LLM_INTEGRATION
 ```

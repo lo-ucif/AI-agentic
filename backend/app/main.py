@@ -1,21 +1,70 @@
-"""Minimal FastAPI entry point for Phase 01 setup verification."""
+"""FastAPI application entry point for Usability Evaluator."""
 
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+import logging
 
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app.api.routes import router as api_v1_router
 from app.core.config import settings
+from app.core.exceptions import LLMError
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Validate configuration state cleanly at application startup."""
+    if settings.is_llm_configured():
+        logger.info(
+            "Startup check: LLM configured provider=%s model=%s",
+            settings.llm_provider,
+            settings.llm_model,
+        )
+    else:
+        logger.warning(
+            "Startup check: LLM configuration is incomplete. "
+            "Set LLM_PROVIDER, LLM_API_KEY, LLM_BASE_URL, and LLM_MODEL in backend/.env."
+        )
+    yield
+
 
 app = FastAPI(
     title=settings.project_name,
     debug=settings.debug,
-    version="0.1.0",
+    version="0.2.0",
+    lifespan=lifespan,
 )
+
+
+@app.exception_handler(LLMError)
+async def llm_error_handler(_: Request, exc: LLMError) -> JSONResponse:
+    """Convert LLMError exceptions into structured HTTP responses without leaking secrets."""
+    headers: dict[str, str] = {}
+    if exc.retry_after is not None:
+        headers["Retry-After"] = str(int(exc.retry_after) if exc.retry_after.is_integer() else exc.retry_after)
+
+    content: dict[str, object] = {
+        "success": False,
+        "error": exc.error_code,
+        "detail": exc.message,
+    }
+    if exc.retry_after is not None:
+        content["retry_after"] = exc.retry_after
+
+    return JSONResponse(status_code=exc.status_code, content=content, headers=headers or None)
 
 
 @app.get("/health")
 def health_check() -> dict[str, str]:
-    """Return basic service health and Phase 01 setup status."""
+    """Return basic service health status."""
     return {
         "status": "ok",
         "project": settings.project_name,
         "phase": settings.phase,
     }
+
+
+app.include_router(api_v1_router)

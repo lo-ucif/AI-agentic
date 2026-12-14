@@ -1,14 +1,17 @@
-"""Minimal application configuration for Phase 01 setup."""
+"""Application and LLM configuration loaded from environment variables."""
 
 from functools import lru_cache
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, SecretStr, field_validator
+
+from app.core.exceptions import LLMConfigurationError
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-load_dotenv(BACKEND_DIR / ".env")
+load_dotenv(BACKEND_DIR / ".env", override=False)
 
 
 def _parse_bool(value: str | None, default: bool = True) -> bool:
@@ -18,13 +21,119 @@ def _parse_bool(value: str | None, default: bool = True) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _env_str(name: str, default: str = "") -> str:
+    """Read and strip a string environment variable."""
+    return os.getenv(name, default).strip()
+
+
+def _env_float(name: str, default: float) -> float:
+    """Read a float environment variable with validation."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw.strip())
+    except ValueError as exc:
+        raise LLMConfigurationError(f"Environment variable {name} must be a valid number.") from exc
+
+
+def _env_int(name: str, default: int) -> int:
+    """Read an integer environment variable with validation."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError as exc:
+        raise LLMConfigurationError(f"Environment variable {name} must be a valid integer.") from exc
+
+
 class Settings(BaseModel):
     """Application settings loaded from environment variables."""
 
-    project_name: str = os.getenv("PROJECT_NAME", "Usability Evaluator")
-    environment: str = os.getenv("ENVIRONMENT", "development")
-    debug: bool = _parse_bool(os.getenv("DEBUG"), default=True)
+    project_name: str = Field(default_factory=lambda: _env_str("PROJECT_NAME", "Usability Evaluator"))
+    environment: str = Field(default_factory=lambda: _env_str("ENVIRONMENT", "development"))
+    debug: bool = Field(default_factory=lambda: _parse_bool(os.getenv("DEBUG"), default=True))
     phase: str = "01"
+
+    llm_provider: str = Field(default_factory=lambda: _env_str("LLM_PROVIDER", ""))
+    llm_api_key: SecretStr = Field(default_factory=lambda: SecretStr(_env_str("LLM_API_KEY", "")))
+    llm_base_url: str = Field(
+        default_factory=lambda: _env_str("LLM_BASE_URL", ""),
+        validate_default=True,
+    )
+    llm_model: str = Field(default_factory=lambda: _env_str("LLM_MODEL", ""))
+    llm_temperature: float = Field(
+        default_factory=lambda: _env_float("LLM_TEMPERATURE", 0.2),
+        validate_default=True,
+    )
+    llm_max_tokens: int = Field(
+        default_factory=lambda: _env_int("LLM_MAX_TOKENS", 1000),
+        validate_default=True,
+    )
+    llm_timeout: float = Field(
+        default_factory=lambda: _env_float("LLM_TIMEOUT", 60.0),
+        validate_default=True,
+    )
+
+    @field_validator("llm_temperature")
+    @classmethod
+    def _validate_temperature(cls, value: float) -> float:
+        if not 0.0 <= value <= 2.0:
+            raise ValueError("LLM_TEMPERATURE must be between 0.0 and 2.0.")
+        return value
+
+    @field_validator("llm_max_tokens")
+    @classmethod
+    def _validate_max_tokens(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("LLM_MAX_TOKENS must be greater than 0.")
+        return value
+
+    @field_validator("llm_timeout")
+    @classmethod
+    def _validate_timeout(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("LLM_TIMEOUT must be greater than 0.")
+        return value
+
+    @field_validator("llm_base_url")
+    @classmethod
+    def _validate_base_url(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("LLM_BASE_URL must be a valid HTTP/HTTPS URL.")
+        return cleaned.rstrip("/")
+
+    def get_llm_api_key(self) -> str:
+        """Return the raw API key string without exposing it in repr/logs."""
+        return self.llm_api_key.get_secret_value().strip()
+
+    def is_llm_configured(self) -> bool:
+        """Return True when the minimum required LLM settings are present."""
+        has_base_url = bool(self.llm_base_url) or self.llm_provider.lower() == "openai"
+        return bool(self.llm_provider and self.get_llm_api_key() and self.llm_model and has_base_url)
+
+    def validate_llm_config(self) -> None:
+        """Validate required LLM configuration before creating or calling an LLM client."""
+        missing: list[str] = []
+        if not self.llm_provider:
+            missing.append("LLM_PROVIDER")
+        if not self.get_llm_api_key():
+            missing.append("LLM_API_KEY")
+        if not self.llm_model:
+            missing.append("LLM_MODEL")
+        if not self.llm_base_url and self.llm_provider.lower() != "openai":
+            missing.append("LLM_BASE_URL")
+
+        if missing:
+            raise LLMConfigurationError(
+                f"Missing required LLM configuration: {', '.join(missing)}. "
+                "Please configure them in backend/.env."
+            )
 
 
 @lru_cache(maxsize=1)

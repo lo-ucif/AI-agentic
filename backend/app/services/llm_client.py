@@ -1,0 +1,292 @@
+"""OpenAI-compatible LLM client with unified configuration and error handling."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+import logging
+import time
+from typing import Any
+
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    AuthenticationError,
+    BadRequestError,
+    NotFoundError,
+    OpenAI,
+    PermissionDeniedError,
+    RateLimitError,
+)
+
+from app.core.config import Settings, get_settings
+from app.core.exceptions import (
+    LLMAuthenticationError,
+    LLMConfigurationError,
+    LLMConnectionError,
+    LLMEmptyResponseError,
+    LLMInvalidModelError,
+    LLMProviderError,
+    LLMRateLimitError,
+    LLMRequestTooLargeError,
+    LLMTimeoutError,
+    sanitize_error_message,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class LLMCompletionResult:
+    """Normalized completion payload returned by LLMClient."""
+
+    model: str
+    content: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+def _extract_retry_after(exc: APIStatusError) -> float | None:
+    """Extract Retry-After header in seconds when provided by the upstream API."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+    raw = headers.get("retry-after") or headers.get("Retry-After")
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _extract_usage(response: Any) -> tuple[int | None, int | None]:
+    """Safely extract input/output token counts when provider metadata is available."""
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return None, None
+
+    input_tokens = getattr(usage, "prompt_tokens", None)
+    if input_tokens is None:
+        input_tokens = getattr(usage, "input_tokens", None)
+
+    output_tokens = getattr(usage, "completion_tokens", None)
+    if output_tokens is None:
+        output_tokens = getattr(usage, "output_tokens", None)
+
+    return input_tokens, output_tokens
+
+
+def _looks_like_too_large(message: str) -> bool:
+    """Detect oversized-request or context-length errors across providers."""
+    lowered = message.lower()
+    markers = (
+        "request too large",
+        "payload too large",
+        "context_length_exceeded",
+        "maximum context length",
+        "too many tokens",
+        "entity too large",
+    )
+    return any(marker in lowered for marker in markers)
+
+
+def _looks_like_invalid_model(message: str) -> bool:
+    """Detect invalid or unknown model errors across providers."""
+    lowered = message.lower()
+    markers = (
+        "model_not_found",
+        "invalid model",
+        "model not found",
+        "does not exist",
+        "unknown model",
+        "decommissioned",
+    )
+    return any(marker in lowered for marker in markers)
+
+
+class LLMClient:
+    """Reusable OpenAI-compatible client for all future backend agents."""
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        client: OpenAI | None = None,
+    ) -> None:
+        self._settings = settings or get_settings()
+        self._api_key = self._settings.get_llm_api_key()
+
+        if client is not None:
+            self._client = client
+        else:
+            self._settings.validate_llm_config()
+            self._client = OpenAI(
+                api_key=self._api_key,
+                base_url=self._settings.llm_base_url or None,
+                timeout=self._settings.llm_timeout,
+                max_retries=0,
+            )
+
+    @property
+    def provider(self) -> str:
+        """Configured LLM provider identifier."""
+        return self._settings.llm_provider
+
+    @property
+    def default_model(self) -> str:
+        """Default configured model name."""
+        return self._settings.llm_model
+
+    def chat_completion(
+        self,
+        messages: Sequence[dict[str, str]],
+        *,
+        model: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        timeout: float | None = None,
+    ) -> LLMCompletionResult:
+        """Send a chat completion request and return normalized text and metadata."""
+        if not messages:
+            raise LLMConfigurationError("At least one message is required for an LLM request.")
+
+        target_model = (model or self._settings.llm_model).strip()
+        if not target_model:
+            raise LLMConfigurationError("LLM model name is not configured.")
+
+        target_temperature = (
+            self._settings.llm_temperature if temperature is None else temperature
+        )
+        target_max_tokens = self._settings.llm_max_tokens if max_tokens is None else max_tokens
+        target_timeout = self._settings.llm_timeout if timeout is None else timeout
+
+        logger.info(
+            "Sending LLM request provider=%s model=%s messages=%d max_tokens=%d timeout=%.1fs",
+            self._settings.llm_provider or "unknown",
+            target_model,
+            len(messages),
+            target_max_tokens,
+            target_timeout,
+        )
+
+        started_at = time.perf_counter()
+        try:
+            response = self._client.chat.completions.create(
+                model=target_model,
+                messages=list(messages),
+                temperature=target_temperature,
+                max_tokens=target_max_tokens,
+                timeout=target_timeout,
+            )
+        except (AuthenticationError, PermissionDeniedError) as exc:
+            logger.warning("LLM authentication failed for provider=%s", self._settings.llm_provider)
+            raise LLMAuthenticationError(
+                "Authentication failed with the configured LLM provider. "
+                "Please verify your API key and account permissions."
+            ) from exc
+        except RateLimitError as exc:
+            retry_after = _extract_retry_after(exc)
+            wait_hint = (
+                f" Please wait {retry_after:g} seconds before retrying or check your quota."
+                if retry_after is not None
+                else " Please wait before retrying or check your provider quota."
+            )
+            logger.warning(
+                "LLM rate limit hit provider=%s model=%s retry_after=%s",
+                self._settings.llm_provider,
+                target_model,
+                retry_after,
+            )
+            raise LLMRateLimitError(
+                f"LLM rate limit exceeded (429).{wait_hint}",
+                retry_after=retry_after,
+            ) from exc
+        except APITimeoutError as exc:
+            logger.warning(
+                "LLM request timed out provider=%s model=%s timeout=%.1fs",
+                self._settings.llm_provider,
+                target_model,
+                target_timeout,
+            )
+            raise LLMTimeoutError(
+                f"The LLM request timed out after {target_timeout:g} seconds."
+            ) from exc
+        except APIConnectionError as exc:
+            logger.warning("LLM connection failed provider=%s", self._settings.llm_provider)
+            raise LLMConnectionError(
+                "Unable to connect to the configured LLM provider. Check your network and LLM_BASE_URL."
+            ) from exc
+        except NotFoundError as exc:
+            safe_msg = sanitize_error_message(str(exc), self._api_key)
+            if _looks_like_invalid_model(safe_msg) or "model" in safe_msg.lower():
+                raise LLMInvalidModelError(
+                    f"Model '{target_model}' was not found or is unavailable on the provider."
+                ) from exc
+            raise LLMProviderError(
+                f"Requested resource was not found on the LLM provider: {safe_msg}"
+            ) from exc
+        except BadRequestError as exc:
+            safe_msg = sanitize_error_message(str(exc), self._api_key)
+            if _looks_like_too_large(safe_msg):
+                raise LLMRequestTooLargeError(
+                    "The request is too large for the configured model or provider. "
+                    "Please reduce the input size and try again."
+                ) from exc
+            if _looks_like_invalid_model(safe_msg):
+                raise LLMInvalidModelError(
+                    f"Model '{target_model}' is invalid or unsupported by the provider."
+                ) from exc
+            raise LLMProviderError(f"LLM provider rejected the request: {safe_msg}") from exc
+        except APIStatusError as exc:
+            safe_msg = sanitize_error_message(str(exc), self._api_key)
+            status_code = getattr(exc, "status_code", 502)
+            if status_code == 413 or _looks_like_too_large(safe_msg):
+                raise LLMRequestTooLargeError(
+                    "The request exceeds the maximum allowed size (413). "
+                    "Please reduce the input size and try again."
+                ) from exc
+            if status_code == 429:
+                retry_after = _extract_retry_after(exc)
+                raise LLMRateLimitError(
+                    "LLM rate limit exceeded (429). Please wait before retrying or check your quota.",
+                    retry_after=retry_after,
+                ) from exc
+            if status_code in (401, 403):
+                raise LLMAuthenticationError(
+                    "Authentication failed with the configured LLM provider."
+                ) from exc
+            if status_code == 404 or _looks_like_invalid_model(safe_msg):
+                raise LLMInvalidModelError(
+                    f"Model '{target_model}' is invalid or unavailable."
+                ) from exc
+            raise LLMProviderError(
+                f"LLM provider returned status {status_code}: {safe_msg}"
+            ) from exc
+
+        choices = getattr(response, "choices", None)
+        if not choices:
+            raise LLMEmptyResponseError("The LLM provider returned no completion choices.")
+
+        message = getattr(choices[0], "message", None)
+        content = getattr(message, "content", None)
+        if not isinstance(content, str) or not content.strip():
+            raise LLMEmptyResponseError("The LLM provider returned an empty response body.")
+
+        input_tokens, output_tokens = _extract_usage(response)
+        response_model = getattr(response, "model", None) or target_model
+        elapsed_ms = (time.perf_counter() - started_at) * 1000.0
+
+        logger.info(
+            "LLM response received model=%s elapsed_ms=%.1f input_tokens=%s output_tokens=%s",
+            response_model,
+            elapsed_ms,
+            input_tokens,
+            output_tokens,
+        )
+
+        return LLMCompletionResult(
+            model=response_model,
+            content=content.strip(),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
