@@ -370,3 +370,19 @@ class BrowserTimeoutError(BrowserError):
 
     def __init__(self, message: str = "Browser operation timed out.") -> None:
         super().__init__(message, status_code=504, error_code="browser_timeout")
+
+
+class ValidationPipelineError(Exception):
+    """Raised when the Phase 10 validation pipeline encounters invalid input or internal failure."""
+
+    def __init__(
+        self,
+        message: str = "Validation pipeline execution failed.",
+        *,
+        status_code: int = 422,
+        error_code: str = "validation_error",
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.error_code = error_code

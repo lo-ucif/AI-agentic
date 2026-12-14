@@ -20,6 +20,7 @@ from app.orchestration.nodes import (
     recommendation_node,
     usability_node,
     ux_heuristics_node,
+    validation_node,
     visual_design_node,
 )
 from app.orchestration.routing import (
@@ -60,5 +61,6 @@ __all__ = [
     "route_after_specialists",
     "usability_node",
     "ux_heuristics_node",
+    "validation_node",
     "visual_design_node",
 ]

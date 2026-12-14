@@ -18,10 +18,11 @@ from app.agents import (
 )
 from app.browser import run_browser_analysis
 from app.core.config import Settings, get_settings
-from app.core.exceptions import AgentInputError, InvalidLLMResponseError
+from app.core.exceptions import AgentInputError, InvalidLLMResponseError, ValidationPipelineError
 from app.ocr.ocr_models import OCRExtractionResult
 from app.ocr.ocr_service import extract_text
-from app.orchestration.error_handler import handle_node_exception
+from app.orchestration.error_handler import build_error_record, handle_node_exception
+from app.validation import run_validation_pipeline
 from app.orchestration.routing import (
     compute_overall_status,
     get_successful_specialist_results,
@@ -297,6 +298,64 @@ def build_nodes(
                 secret=secret,
             )
 
+    def validation_node(state: AnalysisState) -> dict[str, Any]:
+        """Run Phase 10 validation pipeline while preserving original upstream results."""
+        analysis_snapshot = {
+            "status": compute_overall_status(state),
+            "perception": state.get("perception_result"),
+            "ocr_text": state.get("ocr_text"),
+            "specialist_results": {
+                name: state.get(f"{name}_result") for name in SPECIALIST_AGENT_NAMES
+            },
+            "browser_analysis": state.get("browser_result"),
+            "recommendations": state.get("recommendation_result"),
+        }
+        try:
+            runner = overrides.get("validation")
+            if runner is None:
+                val_res = run_validation_pipeline(analysis_snapshot, settings=cfg)
+            elif callable(runner):
+                val_res = runner(analysis_snapshot)
+            else:
+                val_res = runner.run(analysis_snapshot)
+
+            if not isinstance(val_res, dict):
+                raise ValidationPipelineError("Validation runner returned invalid non-dict output.")
+
+            return {
+                "validation_result": val_res,
+                "agent_statuses": {"validation": "success"},
+            }
+        except Exception as exc:
+            logger.warning("Validation node failed (preserving original analysis): workflow_id=%s", state.get("workflow_id"))
+            err_rec = build_error_record("validation", exc, stage="validation", secret=secret)
+            failure_payload = {
+                "validation_status": "failed",
+                "overall_quality_score": 0,
+                "summary": f"Validation failed while original analysis was preserved: {err_rec['message']}",
+                "error": err_rec,
+                "metrics": {
+                    "total_findings": 0,
+                    "validated_findings": 0,
+                    "needs_review": 0,
+                    "uncertain_findings": 0,
+                    "rejected_findings": 0,
+                    "duplicate_findings": 0,
+                    "average_confidence": 0.0,
+                },
+                "validated_findings": [],
+                "duplicate_groups": [],
+                "contradictions": [],
+                "recommendation_validation": [],
+                "quality_metrics": {},
+                "execution_metadata": {"validation_failed": True},
+            }
+            return {
+                "validation_result": failure_payload,
+                "agent_statuses": {"validation": "failed"},
+                "errors": [err_rec],
+            }
+
     def aggregate_results_node(state: AnalysisState) -> dict[str, Any]:
         """Aggregate all node outputs, execution metadata, and errors into final_result."""
         raw_statuses = dict(state.get("agent_statuses") or {})
@@ -321,6 +380,7 @@ def build_nodes(
             "completed_at": completed_at,
             "execution_time": max(0.0, elapsed_s),
             "browser": final_statuses.get("browser", "skipped"),
+            "validation": final_statuses.get("validation", "skipped"),
             "agents": final_statuses,
         }
 
@@ -362,6 +422,7 @@ def build_nodes(
             "specialist_results": specialist_results,
             "browser_analysis": state.get("browser_result"),
             "recommendations": rec_result,
+            "validation": state.get("validation_result"),
             "errors": errors,
             "execution_metadata": execution_metadata,
         }
@@ -382,6 +443,7 @@ def build_nodes(
         "content_architecture": _make_specialist_node("content_architecture"),
         "browser": browser_node,
         "recommendation": recommendation_node,
+        "validation": validation_node,
         "aggregate": aggregate_results_node,
     }
 
@@ -396,4 +458,5 @@ ux_heuristics_node = _DEFAULT_NODES["ux_heuristics"]
 content_architecture_node = _DEFAULT_NODES["content_architecture"]
 browser_node = _DEFAULT_NODES["browser"]
 recommendation_node = _DEFAULT_NODES["recommendation"]
+validation_node = _DEFAULT_NODES["validation"]
 aggregate_results_node = _DEFAULT_NODES["aggregate"]

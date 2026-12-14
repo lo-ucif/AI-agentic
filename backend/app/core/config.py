@@ -153,6 +153,23 @@ class Settings(BaseModel):
         validate_default=True,
     )
 
+    validation_confidence_high: float = Field(
+        default_factory=lambda: _env_float("VALIDATION_CONFIDENCE_HIGH", 0.90),
+        validate_default=True,
+    )
+    validation_confidence_good: float = Field(
+        default_factory=lambda: _env_float("VALIDATION_CONFIDENCE_GOOD", 0.75),
+        validate_default=True,
+    )
+    validation_confidence_moderate: float = Field(
+        default_factory=lambda: _env_float("VALIDATION_CONFIDENCE_MODERATE", 0.50),
+        validate_default=True,
+    )
+    validation_duplicate_threshold: float = Field(
+        default_factory=lambda: _env_float("VALIDATION_DUPLICATE_SIMILARITY_THRESHOLD", 0.55),
+        validate_default=True,
+    )
+
     @field_validator("llm_temperature")
     @classmethod
     def _validate_temperature(cls, value: float) -> float:
@@ -220,6 +237,18 @@ class Settings(BaseModel):
     def _validate_ocr_psm(cls, value: int) -> int:
         if not 0 <= value <= 13:
             raise ValueError("OCR_DEFAULT_PSM must be between 0 and 13.")
+        return value
+
+    @field_validator(
+        "validation_confidence_high",
+        "validation_confidence_good",
+        "validation_confidence_moderate",
+        "validation_duplicate_threshold",
+    )
+    @classmethod
+    def _validate_unit_threshold(cls, value: float) -> float:
+        if not 0.0 <= value <= 1.0:
+            raise ValueError("Validation threshold values must be between 0.0 and 1.0.")
         return value
 
     @field_validator("supported_image_formats")

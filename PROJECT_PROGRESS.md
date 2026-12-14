@@ -7,13 +7,38 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 09 — UI Interaction Simulation Using Playwright** (Completed & Verified)
-- **Overall Completion Progress:** `9` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration + Playwright Browser Interaction Simulation; Phase 10+ awaiting user specification/approval).
+- **Current Phase:** **PHASE 10 — Validation & Quality Assurance** (Completed & Verified)
+- **Overall Completion Progress:** `10` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration + Playwright Browser Interaction Simulation + Validation & Quality Assurance; Phase 11+ awaiting user specification/approval).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Phase 10 — Validation & Quality Assurance (Completed — 2026-12-14)
+- **Description:** Implemented modular single-responsibility validation & quality assurance pipeline under `backend/app/validation/` verifying evidence support, estimated AI confidence, severity proportionality, cross-agent duplicate grouping, contradiction & functional-vs-usability consistency, recommendation relevance, and 0–100 analysis quality scoring, integrated into the LangGraph `StateGraph` after `recommendation_node`.
+- **Implementation Details:**
+  - Added configurable validation threshold settings (`validation_confidence_high=0.90`, `validation_confidence_good=0.75`, `validation_confidence_moderate=0.50`, `validation_duplicate_threshold=0.55`) in `backend/app/core/config.py` and `backend/.env.example`, plus `ValidationPipelineError` in `backend/app/core/exceptions.py`.
+  - Implemented `backend/app/validation/` modules:
+    - `base_validator.py`: `ValidationConfig`, `NormalizedFinding`, `ValidationContext`, and `BaseValidator`.
+    - `evidence_validator.py`: `EvidenceValidator` classifying evidence sources (`screenshot`, `OCR`, `browser`, `accessibility inspection`, `AI analysis`), rejecting missing/placeholder evidence, and preventing screenshot-only behavioral/runtime claims from being marked `confirmed`.
+    - `confidence_validator.py`: `ConfidenceValidator` applying configurable tiers (`high`/`good`/`moderate`/`low`), marking `confidence_is_estimated: True`, and flagging low-confidence/uncertain or high-confidence/weak-evidence findings.
+    - `severity_validator.py`: `SeverityValidator` validating severities (`critical`/`high`/`medium`/`low`/`info`) against impact cues and flagging severity overstated without evidence.
+    - `duplicate_validator.py`: `DuplicateValidator` clustering same-problem cross-agent duplicates (`duplicate_groups`) while preserving all `source_agents`, preventing opposing-polarity merges, and keeping distinct UI target problems separate.
+    - `consistency_validator.py`: `ConsistencyValidator` catching opposing agent/perception/browser claims and reconciling working Playwright navigation (`HTTP 200`) vs unclear navigation usability (`functional_vs_usability: True`, `requires_manual_review: False`).
+    - `recommendation_validator.py`: `RecommendationValidator` mapping recommendations to surviving findings (`P1`–`P5`), flagging generic, unrelated, or mutually contradictory proposals without inventing findings.
+    - `quality_scorer.py`: `QualityScorer` computing a weighted 0–100 analysis quality score (`score_scope: "analysis_quality_not_website_quality"`) over 6 normalized metrics.
+    - `validation_pipeline.py` & `__init__.py`: `ValidationPipeline` and `run_validation_pipeline()` producing the standardized Phase 10 output while preserving every original finding (`validated`, `needs_review`, `rejected`, `duplicate`, `uncertain`).
+  - Integrated `validation_node` into `backend/app/orchestration/` (`state.py`, `nodes.py`, `error_handler.py`, `graph.py`, `__init__.py`) after `recommendation_node`; validation failures preserve original upstream agent outputs while recording `validation_status: "failed"` and `execution_metadata.validation = "failed"`.
+  - Created `docs/VALIDATION_AND_QA.md` (with scoring formula and Mermaid diagram) and `backend/tests/test_validation.py` covering all 13 Phase 10 test scenarios.
+- **Files Created or Modified:**
+  - Created: `backend/app/validation/__init__.py`, `backend/app/validation/base_validator.py`, `backend/app/validation/evidence_validator.py`, `backend/app/validation/confidence_validator.py`, `backend/app/validation/severity_validator.py`, `backend/app/validation/duplicate_validator.py`, `backend/app/validation/consistency_validator.py`, `backend/app/validation/recommendation_validator.py`, `backend/app/validation/quality_scorer.py`, `backend/app/validation/validation_pipeline.py`, `docs/VALIDATION_AND_QA.md`, `backend/tests/test_validation.py`
+  - Modified: `backend/.env.example`, `backend/app/core/config.py`, `backend/app/core/exceptions.py`, `backend/app/orchestration/__init__.py`, `backend/app/orchestration/error_handler.py`, `backend/app/orchestration/state.py`, `backend/app/orchestration/nodes.py`, `backend/app/orchestration/graph.py`, `README.md`, `PROJECT_PROGRESS.md`
+- **Tests Performed & Results:**
+  - `uv run pytest tests/test_validation.py -v`: **12 passed in 3.57s** (covering valid findings, missing evidence & behavioral screenshot claims, low confidence & custom thresholds, overstated/invalid severity, cross-agent duplicate grouping & distinct issue preservation, opposing vs functional-vs-usability contradictions, generic/unrelated/contradictory recommendations, empty & partial results, invalid JSON/schema errors, quality formula weights, LangGraph integration, and isolated validation failure recovery).
+  - Example `run_validation_pipeline()` run across 3 specialist findings (`VD-001`, `A11Y-001`, `US-001`) + browser nav + recommendations: `validation_status="completed"`, `overall_quality_score=94`, 1 duplicate group (`DUP-001`), 1 functional-vs-usability note (`CONTRA-001`).
+
+---
 
 ### Phase 09 — UI Interaction Simulation Using Playwright (Completed — 2026-12-14)
 - **Description:** Implemented modular Python Playwright browser automation and safe UI interaction simulation under `backend/app/browser/` and integrated it into the Phase 08 LangGraph `StateGraph` to support optional live URL inspection (`Mode B: Screenshot + Website URL`) alongside existing screenshot-only evaluation (`Mode A: Screenshot Analysis Only`).
@@ -244,13 +269,13 @@
 
 ## 3. Features Currently Being Developed
 
-- None (Phase 09 is complete; awaiting user instructions/approval for Phase 10).
+- None (Phase 10 is complete; awaiting user instructions/approval for Phase 11).
 
 ---
 
 ## 4. Pending Tasks
 
-- **Phase 10+ (Not Started — awaiting user specification):**
+- **Phase 11+ (Not Started — awaiting user specification):**
   - Implement accessibility/heuristic deterministic checks (`backend/app/checks/`).
   - Implement structured report generation (`backend/app/reports/`).
   - Implement evaluation API endpoints (`backend/app/api/routes/`).
@@ -279,6 +304,7 @@
 17. **Additive Phase 07 Prompt Set:** Added `*_prompt.txt` files for the six Phase 07 specialist agents alongside Phase 05's seven `.txt` prompts so all Phase 05 prompt tests remain untouched while Phase 07 naming matches its specification cleanly.
 18. **LangGraph Parallel Reducers & Isolation:** `AnalysisState` uses `operator.add` for `errors` and `merge_agent_statuses` for `agent_statuses`, enabling the 5 specialist nodes returned by `route_after_perception` to run concurrently in a single superstep without `InvalidUpdateError` conflicts. Perception failure short-circuits to `aggregate` (`status="failed"`), while partial specialist failures still run `RecommendationAgent` over surviving outputs (`status="partial_success"`).
 19. **Optional Playwright Mode A/Mode B Integration:** `analyze_screenshot(..., website_url=None, browser_options=None)` keeps `Mode A (screenshot_only)` backward compatible by skipping `browser_node` and omitting `"browser"` from `agent_statuses` when `website_url` is unset. In `Mode B (screenshot_and_url)`, Playwright runs after the 5 parallel specialists, feeds `browser_analysis` into `RecommendationAgent`, isolates `BrowserError` failures without losing screenshot findings (`partial_success`), and enforces non-destructive interaction/form/console safety rules.
+20. **Deterministic Validation & Analysis Quality Scoring:** Phase 10 (`backend/app/validation/`) audits upstream findings deterministically after `recommendation_node` without replacing agents or adding RAG/new AI providers. Original findings remain untouched for traceability (`validated`, `needs_review`, `rejected`, `duplicate`, `uncertain`), AI confidence is treated as an uncalibrated estimate, and `overall_quality_score` (0–100) measures analysis quality rather than website usability quality.
 
 ---
 
@@ -287,7 +313,8 @@
 - **Tesseract Language Packs on Host:** `tesseract v5.5.3.20260724` is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe` with `eng` and `osd` in `tessdata/`. French (`fra.traineddata`) is NOT installed on this host yet, so local `backend/.env` uses `OCR_DEFAULT_LANGUAGE=eng` (while `backend/.env.example` documents `eng+fra`). Requesting `fra` or `eng+fra` on a machine without `fra.traineddata` returns a clear 400 `ocr_language_error` explaining how to install it.
 - **Tesseract PSM Behavior on Bordered UI Boxes:** With `OCR_DEFAULT_PSM=6` (single uniform text block), Tesseract may ignore single words enclosed inside tight high-contrast rectangular borders if treated as non-text graphics; callers can override `psm` (e.g., `3` or `11`) per extraction request via `POST /api/v1/ocr/{image_id}/extract`.
 - **Text-Only Model on Active Groq Config:** `openai/gpt-oss-20b` on Groq is text-only (`vision_supported: false`) with an 8,000 TPM free-tier quota, so Perception runs in OCR + metadata mode unless a vision-capable model is configured.
-- **Phase 10+ Scope Not Implemented:** Deterministic `checks/`, structured report generation (`reports/`), unified workflow HTTP route, and React frontend are not implemented yet by design.
+- **Phase 11+ Scope Not Implemented:** Deterministic `checks/`, structured report generation (`reports/`), unified workflow HTTP route, and React frontend are not implemented yet by design.
+- **Deterministic Validation Lexical Matching:** Cross-agent duplicate clustering, severity impact hints, and contradiction heuristics use deterministic NLP keyword/concept rules rather than semantic embeddings (no RAG/vector DBs by architectural rule), so highly paraphrased contradictions or domain-specific synonyms outside configured families may require manual review.
 - **Browser Interaction Safety Boundaries:** `interaction_simulator.py` checks visible non-destructive buttons (`max_interactions=5`), `form_tester.py` validates with dummy data without submitting externally (`allow_same_origin_submit=False` default), and `navigation_tester.py` skips off-origin crawling (`skipped_external`), so multi-step authenticated flows or JS frameworks requiring real backend mutations remain marked `unable_to_verify` or `potential_issue`.
 - **Parallel Live LLM Quota Consideration:** On low-TPM free-tier accounts (such as Groq's 8,000 TPM limit for `openai/gpt-oss-20b`), running all 5 specialist branches concurrently in live mode may hit rate limits (`429`); failed branches are isolated cleanly into `errors` while surviving branches proceed.
 
@@ -295,7 +322,7 @@
 
 ## 7. Exact Next Steps for Next Agent
 
-1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents,orchestration,graph,browser}/`, `backend/storage/`, `backend/data/browser_screenshots/`, `backend/tests/`, `frontend/`, `docs/`).
-2. Wait for or read the user's **Phase 10** specification before modifying code.
-3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (164 mocked/local tests, 3 manual integration skipped) remains green without spending LLM API credits.
-4. Implement Phase 10+ (`checks/`, `reports/`, unified API routes, or React frontend) per user approval, and update `PROJECT_PROGRESS.md` immediately after completing each task.
+1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents,orchestration,graph,browser,validation}/`, `backend/storage/`, `backend/data/browser_screenshots/`, `backend/tests/`, `frontend/`, `docs/`).
+2. Wait for or read the user's **Phase 11** specification before modifying code.
+3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (176 mocked/local tests, 3 manual integration skipped) remains green without spending LLM API credits.
+4. Implement Phase 11+ (`reports/`, `checks/`, unified API routes, or React frontend) per user approval, and update `PROJECT_PROGRESS.md` immediately after completing each task.

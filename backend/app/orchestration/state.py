@@ -21,6 +21,7 @@ ALL_WORKFLOW_AGENTS: tuple[str, ...] = (
     "perception",
     *SPECIALIST_AGENT_NAMES,
     "recommendation",
+    "validation",
 )
 
 
@@ -61,6 +62,7 @@ class AnalysisState(TypedDict, total=False):
     content_architecture_result: dict[str, Any] | None
     browser_result: dict[str, Any] | None
     recommendation_result: dict[str, Any] | None
+    validation_result: dict[str, Any] | None
 
     errors: Annotated[list[dict[str, Any]], operator.add]
     agent_statuses: Annotated[dict[str, str], merge_agent_statuses]
@@ -107,6 +109,7 @@ def create_initial_state(
         content_architecture_result=None,
         browser_result=None,
         recommendation_result=None,
+        validation_result=None,
         errors=[],
         agent_statuses=statuses,
         execution_status="running",

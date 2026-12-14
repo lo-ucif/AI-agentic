@@ -37,7 +37,8 @@ def build_analysis_graph(
     )
     workflow.add_edge(list(SPECIALIST_AGENT_NAMES), "browser")
     workflow.add_edge("browser", "recommendation")
-    workflow.add_edge("recommendation", "aggregate")
+    workflow.add_edge("recommendation", "validation")
+    workflow.add_edge("validation", "aggregate")
     workflow.add_edge("aggregate", END)
 
     return workflow.compile()
@@ -89,7 +90,9 @@ def analyze_screenshot(
         "specialist_results": {
             name: final_state.get(f"{name}_result") for name in SPECIALIST_AGENT_NAMES
         },
+        "browser_analysis": final_state.get("browser_result"),
         "recommendations": final_state.get("recommendation_result"),
+        "validation": final_state.get("validation_result"),
         "errors": final_state.get("errors", []),
         "execution_metadata": {
             "workflow_id": final_state.get("workflow_id"),

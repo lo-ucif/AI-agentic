@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 09 — UI Interaction Simulation Using Playwright** (Modular Chromium inspection, safe click/hover interaction simulation, dummy-data form validation, navigation auditing, JS/network console monitoring, unique screenshot capture, and Mode A/Mode B LangGraph integration).
+> **Current Status:** **Phase 10 — Validation & Quality Assurance** (Modular validation pipeline verifying evidence, estimated confidence, severity proportionality, cross-agent duplicate grouping, contradiction & functional-vs-usability consistency, recommendation relevance, and 0–100 analysis quality scoring integrated into LangGraph).
 
 ---
 
@@ -24,7 +24,7 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 
 ## Technologies Used
 
-### Backend (Phases 01–09)
+### Backend (Phases 01–10)
 - **Python 3.11+** (tested with Python 3.13 via `uv`)
 - **uv** — fast Python environment and dependency manager
 - **FastAPI** & **Uvicorn** — API framework and ASGI server
@@ -129,6 +129,17 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   │   ├── navigation_tester.py
 │   │   │   ├── console_monitor.py
 │   │   │   └── screenshot_capture.py
+│   │   ├── validation/          # Phase 10 Validation & Quality Assurance layer
+│   │   │   ├── __init__.py
+│   │   │   ├── base_validator.py
+│   │   │   ├── evidence_validator.py
+│   │   │   ├── confidence_validator.py
+│   │   │   ├── severity_validator.py
+│   │   │   ├── duplicate_validator.py
+│   │   │   ├── consistency_validator.py
+│   │   │   ├── recommendation_validator.py
+│   │   │   ├── quality_scorer.py
+│   │   │   └── validation_pipeline.py
 │   │   └── reports/             # Report generation (future phases)
 │   ├── storage/                 # Runtime uploads, processed, annotated, OCR & perception JSON
 │   ├── tests/
@@ -149,7 +160,8 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   ├── test_orchestration.py
 │   │   ├── test_parallel_execution.py
 │   │   ├── test_error_handling.py
-│   │   └── test_browser.py
+│   │   ├── test_browser.py
+│   │   └── test_validation.py
 │   ├── data/
 │   │   ├── browser_screenshots/ # Captured Playwright viewport/full-page/interaction PNGs
 │   │   └── examples/            # Sample inputs for future phases
@@ -161,7 +173,8 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   └── README.md                # Placeholder for future React + Vite + TS app
 ├── docs/
 │   ├── LANGGRAPH_ORCHESTRATION.md # Phase 08 LangGraph architecture & Mermaid diagram
-│   └── BROWSER_AUTOMATION.md      # Phase 09 Playwright automation & Mermaid diagram
+│   ├── BROWSER_AUTOMATION.md      # Phase 09 Playwright automation & Mermaid diagram
+│   └── VALIDATION_AND_QA.md       # Phase 10 Validation architecture, scoring & Mermaid diagram
 ├── .gitignore
 ├── PROJECT_PROGRESS.md          # Single source of truth for progress & agent handoffs
 └── README.md
@@ -455,9 +468,9 @@ rec_result = RecommendationAgent().consolidate([vd_result], screenshot_context=a
 
 ---
 
-## LangGraph Multi-Agent Orchestration & Playwright Integration (Phases 08–09)
+## LangGraph Multi-Agent Orchestration, Playwright & Validation (Phases 08–10)
 
-[`backend/app/orchestration/`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/backend/app/orchestration/__init__.py) coordinates the full workflow (`START -> Perception -> 5 Parallel Specialists -> Optional Browser Analysis -> Recommendation -> Result Aggregation -> END`) using LangGraph `StateGraph`. See [`docs/LANGGRAPH_ORCHESTRATION.md`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/docs/LANGGRAPH_ORCHESTRATION.md) and [`docs/BROWSER_AUTOMATION.md`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/docs/BROWSER_AUTOMATION.md) for architecture guides and Mermaid diagrams.
+[`backend/app/orchestration/`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/backend/app/orchestration/__init__.py) coordinates the full workflow (`START -> Perception -> 5 Parallel Specialists -> Optional Browser Analysis -> Recommendation -> Validation Pipeline -> Result Aggregation -> END`) using LangGraph `StateGraph`. See [`docs/LANGGRAPH_ORCHESTRATION.md`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/docs/LANGGRAPH_ORCHESTRATION.md), [`docs/BROWSER_AUTOMATION.md`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/docs/BROWSER_AUTOMATION.md), and [`docs/VALIDATION_AND_QA.md`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/docs/VALIDATION_AND_QA.md) for architecture guides and Mermaid diagrams.
 
 ```powershell
 cd backend
@@ -488,6 +501,12 @@ Run only Phase 09 Playwright browser automation & LangGraph integration tests:
 
 ```powershell
 uv run pytest tests/test_browser.py -v
+```
+
+Run only Phase 10 validation & quality assurance tests:
+
+```powershell
+uv run pytest tests/test_validation.py -v
 ```
 
 To run the optional live integration tests using your configured `backend/.env`:
