@@ -323,3 +323,13 @@ class AgentResultNotFoundError(PromptError):
 
     def __init__(self, message: str = "Agent analysis results not found for this image.") -> None:
         super().__init__(message, status_code=404, error_code="agent_result_not_found")
+
+
+class AgentInputError(PromptError):
+    """Raised when required screenshot or agent input data is missing or invalid."""
+
+    def __init__(
+        self,
+        message: str = "Missing required screenshot or analysis input data.",
+    ) -> None:
+        super().__init__(message, status_code=400, error_code="agent_input_error")

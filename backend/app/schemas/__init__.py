@@ -13,11 +13,21 @@ from app.schemas.perception import (
     PerceptionResult,
     PerceptionStatusResponse,
 )
+from app.schemas.specialist_agents import (
+    ExecutionMetadata,
+    HeuristicEvaluationItem,
+    SpecialistAgentInput,
+    SpecialistAgentResult,
+    SpecialistFinding,
+    SpecialistSeverity,
+)
 
 __all__ = [
     "COMPONENT_TYPES",
     "ComponentType",
     "DetectedComponent",
+    "ExecutionMetadata",
+    "HeuristicEvaluationItem",
     "InterfaceRegion",
     "PerceptionAnalyzeRequest",
     "PerceptionBoundingBox",
@@ -26,4 +36,8 @@ __all__ = [
     "PerceptionObservation",
     "PerceptionResult",
     "PerceptionStatusResponse",
+    "SpecialistAgentInput",
+    "SpecialistAgentResult",
+    "SpecialistFinding",
+    "SpecialistSeverity",
 ]

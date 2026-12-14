@@ -7,13 +7,33 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 06 — Interface Perception Agent** (Completed & Verified)
-- **Overall Completion Progress:** `6` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent; Phase 07+ awaiting user specification/approval).
+- **Current Phase:** **PHASE 07 — Specialist Agents** (Completed & Verified)
+- **Overall Completion Progress:** `7` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Remaining Specialist Agents; Phase 08+ awaiting user specification/approval).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Phase 07 — Build the Remaining Specialist Agents (Completed — 2026-12-14)
+- **Description:** Implemented `BaseAgent` and all six remaining specialist UI/UX agents (`VisualDesignAgent`, `UsabilityAgent`, `AccessibilityAgent`, `UXHeuristicsAgent`, `ContentArchitectureAgent`, `RecommendationAgent`), each backed by its own System Prompt (no RAG, embeddings, or vector DBs) and returning standardized Pydantic JSON outputs.
+- **Implementation Details:**
+  - Added `AgentInputError` in `backend/app/core/exceptions.py`.
+  - Created `backend/app/schemas/specialist_agents.py` (`SpecialistSeverity`, `SpecialistFinding`, `HeuristicEvaluationItem`, `ExecutionMetadata`, `SpecialistAgentInput`, `SpecialistAgentResult`) and exported via `backend/app/schemas/__init__.py`.
+  - Created 6 independent System Prompts in `backend/app/prompts/` without modifying Phase 05 prompts: `visual_design_prompt.txt`, `usability_prompt.txt`, `accessibility_prompt.txt`, `ux_heuristics_prompt.txt`, `content_architecture_prompt.txt`, and `recommendation_prompt.txt`.
+  - Created `backend/app/agents/base_agent.py` (`BaseAgent`) handling prompt loading, input coercion/validation, vision-capability gating (`model_supports_vision`), `LLMClient.chat_completion` calls with JSON-mode fallback, safe JSON parsing, severity/confidence normalization, and execution metadata/logging.
+  - Enhanced JSON-mode fallback in both `base_agent.py` and `perception_agent.py` to also recover cleanly from Groq's `"Failed to generate JSON"` 400 errors.
+  - Implemented `visual_design_agent.py`, `usability_agent.py`, `accessibility_agent.py`, `ux_heuristics_agent.py`, `content_architecture_agent.py`, and `recommendation_agent.py` (with `.consolidate(...)` method), exported in `backend/app/agents/__init__.py`.
+  - Created `backend/tests/test_specialist_agents.py` testing prompt loading, Nielsen's 10 heuristics coverage, standard JSON output, `RecommendationAgent` consolidation, empty findings, invalid JSON, out-of-range confidence, API errors, missing screenshot input, vision gating, and an optional live integration test (`RUN_LLM_INTEGRATION=1`).
+- **Files Created or Modified:**
+  - Created: `backend/app/schemas/specialist_agents.py`, `backend/app/prompts/visual_design_prompt.txt`, `backend/app/prompts/usability_prompt.txt`, `backend/app/prompts/accessibility_prompt.txt`, `backend/app/prompts/ux_heuristics_prompt.txt`, `backend/app/prompts/content_architecture_prompt.txt`, `backend/app/prompts/recommendation_prompt.txt`, `backend/app/agents/base_agent.py`, `backend/app/agents/visual_design_agent.py`, `backend/app/agents/usability_agent.py`, `backend/app/agents/accessibility_agent.py`, `backend/app/agents/ux_heuristics_agent.py`, `backend/app/agents/content_architecture_agent.py`, `backend/app/agents/recommendation_agent.py`, `backend/tests/test_specialist_agents.py`
+  - Modified: `backend/app/core/exceptions.py`, `backend/app/schemas/__init__.py`, `backend/app/agents/__init__.py`, `backend/app/agents/perception_agent.py`, `README.md`, `PROJECT_PROGRESS.md`
+- **Tests Performed & Results:**
+  - `uv run pytest tests/test_specialist_agents.py -v`: **33 passed, 1 skipped in 1.89s**.
+  - `RUN_LLM_INTEGRATION=1 uv run pytest tests/test_specialist_agents.py -k test_manual_live_specialist_agents_integration -v`: **1 passed in 3.34s** against Groq (`openai/gpt-oss-20b`).
+  - Live example execution (`VisualDesignAgent().run(inp)` + `RecommendationAgent().consolidate([vd], ...)`): both returned valid `SpecialistAgentResult` JSON (`execution_time: 1.0922s` and `1.0097s`, `uncertain: true`, `confidence: 0.55`, text-only limitation noted).
+
+---
 
 ### Phase 06 — Interface Perception Agent (Completed — 2026-12-14)
 - **Description:** Implemented the first operational AI Agent (`InterfacePerceptionAgent`), its Pydantic input/output schemas, coordination service (`PerceptionService`), and FastAPI endpoints (`/api/v1/agents/perception/*`), reusing Phase 02 `LLMClient`, Phase 03 image metadata/quality, Phase 04 OCR results, and Phase 05 `perception.txt`.
@@ -179,23 +199,16 @@
 
 ## 3. Features Currently Being Developed
 
-- None (Phase 06 is complete; awaiting user instructions/approval for Phase 07).
+- None (Phase 07 is complete; awaiting user instructions/approval for Phase 08).
 
 ---
 
 ## 4. Pending Tasks
 
-- **Phase 07+ (Not Started — awaiting user specification):**
-  - Implement remaining 6 specialized AI agents (`backend/app/agents/`) consuming `app.prompts.load_system_prompt` and `app.services.llm_client`:
-    2. Layout Analysis Agent
-    3. Accessibility Agent
-    4. Heuristic Evaluation Agent
-    5. Interaction Simulation Agent
-    6. Recommendation Agent
-    7. Validation Agent
-  - Implement accessibility and heuristic checks (`backend/app/checks/`).
-  - Implement LangGraph multi-agent orchestration (`backend/app/graph/`).
+- **Phase 08+ (Not Started — awaiting user specification):**
+  - Implement LangGraph multi-agent orchestration (`backend/app/graph/`) coordinating Perception + Specialist Agents.
   - Implement Playwright interaction scenarios (`backend/app/browser/`).
+  - Implement accessibility/heuristic deterministic checks (`backend/app/checks/`).
   - Implement structured report generation (`backend/app/reports/`).
   - Implement evaluation API endpoints (`backend/app/api/routes/`).
   - Implement React + Vite + TypeScript frontend (`frontend/`).
@@ -219,7 +232,8 @@
 13. **OCR Language Validation & Non-LLM Extraction:** `ocr_engine.py` validates `+`-separated language codes against `pytesseract.get_languages()` and strictly uses `pytesseract.image_to_data` without LLM post-processing, RAG, or translation.
 14. **No RAG / Embeddings Architecture Constraint:** Future AI agents will use System Prompts only; no RAG, embeddings, or vector databases will be introduced.
 15. **Prompt Storage & Security:** Prompts are stored externally as `.txt` files under `backend/app/prompts/`, loaded through `validate_agent_name()` (`^[a-z][a-z0-9_]*$`) + `.is_relative_to(prompts_dir)` to prevent path traversal, cached via `functools.lru_cache` with `clear_prompt_cache()`, and verified structurally without LLM calls via `validate_all_prompts()`.
-16. **Vision Capability Gating & JSON Mode Fallback:** `model_supports_vision()` conservatively detects multimodal support (with optional `LLM_SUPPORTS_VISION` override) so text-only models never receive base64 image payloads; `InterfacePerceptionAgent` attempts `response_format={"type": "json_object"}` and falls back to safe JSON extraction if unsupported.
+16. **Vision Capability Gating & JSON Mode Fallback:** `model_supports_vision()` conservatively detects multimodal support (with optional `LLM_SUPPORTS_VISION` override) so text-only models never receive base64 image payloads; agents attempt `response_format={"type": "json_object"}` and fall back to safe JSON extraction if unsupported or if Groq returns `"Failed to generate JSON"`.
+17. **Additive Phase 07 Prompt Set:** Added `*_prompt.txt` files for the six Phase 07 specialist agents alongside Phase 05's seven `.txt` prompts so all Phase 05 prompt tests remain untouched while Phase 07 naming matches its specification cleanly.
 
 ---
 
@@ -228,13 +242,13 @@
 - **Tesseract Language Packs on Host:** `tesseract v5.5.3.20260724` is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe` with `eng` and `osd` in `tessdata/`. French (`fra.traineddata`) is NOT installed on this host yet, so local `backend/.env` uses `OCR_DEFAULT_LANGUAGE=eng` (while `backend/.env.example` documents `eng+fra`). Requesting `fra` or `eng+fra` on a machine without `fra.traineddata` returns a clear 400 `ocr_language_error` explaining how to install it.
 - **Tesseract PSM Behavior on Bordered UI Boxes:** With `OCR_DEFAULT_PSM=6` (single uniform text block), Tesseract may ignore single words enclosed inside tight high-contrast rectangular borders if treated as non-text graphics; callers can override `psm` (e.g., `3` or `11`) per extraction request via `POST /api/v1/ocr/{image_id}/extract`.
 - **Text-Only Model on Active Groq Config:** `openai/gpt-oss-20b` on Groq is text-only (`vision_supported: false`) with an 8,000 TPM free-tier quota, so Perception runs in OCR + metadata mode unless a vision-capable model is configured.
-- **Phase 07+ Scope Not Implemented:** The remaining 6 AI agents, LangGraph workflows, Playwright scenarios, and frontend code are not implemented yet by design.
+- **Phase 08+ Scope Not Implemented:** LangGraph orchestration, Playwright scenarios, report generation, and frontend code are not implemented yet by design.
 
 ---
 
 ## 7. Exact Next Steps for Next Agent
 
 1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
-2. Wait for or read the user's **Phase 07** specification before modifying code.
-3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (113 mocked/local tests) remains green without spending LLM API credits.
-4. Reuse `PerceptionService` / `PerceptionResult`, `app.prompts.load_system_prompt`, and `app.services.llm_client` when building Phase 07+ agents, and update `PROJECT_PROGRESS.md` immediately after completing each task.
+2. Wait for or read the user's **Phase 08** specification before modifying code.
+3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (146 mocked/local tests) remains green without spending LLM API credits.
+4. Reuse `InterfacePerceptionAgent` and all six `BaseAgent` specialist classes in `backend/app/agents/` when building LangGraph orchestration in Phase 08+, and update `PROJECT_PROGRESS.md` immediately after completing each task.

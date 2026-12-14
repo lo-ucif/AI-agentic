@@ -372,8 +372,13 @@ class InterfacePerceptionAgent:
                     response_format={"type": "json_object"},
                 )
             except LLMProviderError as exc:
-                # Fallback cleanly if provider/model rejects response_format json_object.
-                if "response_format" in exc.message.lower() or "json_object" in exc.message.lower():
+                # Fallback cleanly if provider/model rejects or fails response_format json_object.
+                lowered_err = exc.message.lower()
+                if (
+                    "response_format" in lowered_err
+                    or "json_object" in lowered_err
+                    or "failed to generate json" in lowered_err
+                ):
                     completion = client.chat_completion(messages, model=model)
                 else:
                     raise

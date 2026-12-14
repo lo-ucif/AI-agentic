@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 06 — Interface Perception Agent** (first operational AI Agent combining Phase 03 image data, Phase 04 OCR results, Phase 05 `perception.txt`, and Phase 02 `LLMClient` via FastAPI).
+> **Current Status:** **Phase 07 — Specialist Agents** (`BaseAgent` + 6 independent specialist UI/UX analysis agents with dedicated System Prompts, standardized Pydantic JSON outputs, and unit/integration tests).
 
 ---
 
@@ -24,7 +24,7 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 
 ## Technologies Used
 
-### Backend (Phases 01–06)
+### Backend (Phases 01–07)
 - **Python 3.11+** (tested with Python 3.13 via `uv`)
 - **uv** — fast Python environment and dependency manager
 - **FastAPI** & **Uvicorn** — API framework and ASGI server
@@ -68,7 +68,8 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   │   └── perception_service.py# Coordinates image, OCR & Perception Agent
 │   │   ├── schemas/
 │   │   │   ├── __init__.py
-│   │   │   └── perception.py        # Pydantic models for Perception Agent I/O
+│   │   │   ├── perception.py        # Pydantic models for Perception Agent I/O
+│   │   │   └── specialist_agents.py # Shared schemas for Phase 07 specialist agents
 │   │   ├── vision/
 │   │   │   ├── __init__.py
 │   │   │   ├── image_validator.py     # Upload validation, sanitization & storage
@@ -93,10 +94,23 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   │   ├── heuristic_evaluation.txt
 │   │   │   ├── interaction_simulation.txt
 │   │   │   ├── recommendation.txt
-│   │   │   └── validation.txt
+│   │   │   ├── validation.txt
+│   │   │   ├── visual_design_prompt.txt
+│   │   │   ├── usability_prompt.txt
+│   │   │   ├── accessibility_prompt.txt
+│   │   │   ├── ux_heuristics_prompt.txt
+│   │   │   ├── content_architecture_prompt.txt
+│   │   │   └── recommendation_prompt.txt
 │   │   ├── agents/
 │   │   │   ├── __init__.py
-│   │   │   └── perception_agent.py  # Interface Perception Agent (Phase 06)
+│   │   │   ├── base_agent.py                # Shared BaseAgent (prompts, LLM, JSON, errors)
+│   │   │   ├── perception_agent.py          # Interface Perception Agent (Phase 06)
+│   │   │   ├── visual_design_agent.py       # Visual Design Agent (Phase 07)
+│   │   │   ├── usability_agent.py           # Usability Agent (Phase 07)
+│   │   │   ├── accessibility_agent.py       # Accessibility Agent (Phase 07)
+│   │   │   ├── ux_heuristics_agent.py       # UX Heuristics Agent (Phase 07)
+│   │   │   ├── content_architecture_agent.py# Content & IA Agent (Phase 07)
+│   │   │   └── recommendation_agent.py      # Improvement Recommendation Agent (Phase 07)
 │   │   ├── checks/              # Accessibility & heuristic checks (future phases)
 │   │   ├── graph/               # LangGraph workflows (future phases)
 │   │   ├── browser/             # Playwright automation (future phases)
@@ -115,7 +129,8 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   ├── test_image_quality.py
 │   │   ├── test_ocr.py
 │   │   ├── test_prompts.py
-│   │   └── test_perception_agent.py
+│   │   ├── test_perception_agent.py
+│   │   └── test_specialist_agents.py
 │   ├── data/
 │   │   └── examples/            # Sample inputs for future phases
 │   ├── .env.example             # Environment variable template
@@ -391,24 +406,51 @@ Example response:
 
 ---
 
+## Specialist UI/UX Agents (Phase 07)
+
+All six specialist agents inherit from [`BaseAgent`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/backend/app/agents/base_agent.py), reuse Phase 02 `LLMClient` + Phase 05 `load_system_prompt`, operate independently using System Prompts (no RAG or vector databases), and return standardized [`SpecialistAgentResult`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/backend/app/schemas/specialist_agents.py) JSON payloads (`agent_name`, `status`, `summary`, `findings`, `execution_metadata`, and `limitations`):
+
+1. **`VisualDesignAgent`** (`visual_design_prompt.txt`): Evaluates visual hierarchy, color consistency, typography, spacing/alignment, component consistency, and visual balance.
+2. **`UsabilityAgent`** (`usability_prompt.txt`): Evaluates ease of use, navigation clarity, unnecessary interactions, user flows, button/action clarity, and task-level organization.
+3. **`AccessibilityAgent`** (`accessibility_prompt.txt`): Evaluates text readability, measurable contrast cues, missing labels/unclear controls, keyboard accessibility evidence, and potential WCAG barriers.
+4. **`UXHeuristicsAgent`** (`ux_heuristics_prompt.txt`): Evaluates the interface against all 10 of Nielsen's Usability Heuristics, returning per-heuristic assessments (`heuristic_evaluations`) alongside structured findings.
+5. **`ContentArchitectureAgent`** (`content_architecture_prompt.txt`): Evaluates content clarity, text hierarchy, confusing labels, information grouping, missing/redundant information, and content organization.
+6. **`RecommendationAgent`** (`recommendation_prompt.txt`): Consolidates, deduplicates, and prioritizes findings from upstream specialist agents via `.consolidate(agent_results, ...)` without inventing unsupported issues.
+
+### Example Usage
+```python
+from app.agents import VisualDesignAgent, RecommendationAgent
+from app.schemas.specialist_agents import SpecialistAgentInput
+
+agent_input = SpecialistAgentInput(
+    image_id="shot-001",
+    image_dimensions={"width": 1280, "height": 720},
+    ocr={"language": "eng", "full_text": "Sign In\nEmail\nPassword\nSubmit"},
+)
+vd_result = VisualDesignAgent().run(agent_input)
+rec_result = RecommendationAgent().consolidate([vd_result], screenshot_context=agent_input)
+```
+
+---
+
 ## Running Tests
 
-From the `backend` directory (runs all mocked LLM, image, OCR, prompt, and Perception Agent tests without consuming LLM API credits):
+From the `backend` directory (runs all mocked LLM, image, OCR, prompt, Perception, and Specialist Agent tests without consuming LLM API credits):
 
 ```powershell
 uv run pytest -v
 ```
 
-Run only Perception Agent tests (mocked):
+Run only Phase 07 specialist agent tests (mocked):
 
 ```powershell
-uv run pytest tests/test_perception_agent.py -v
+uv run pytest tests/test_specialist_agents.py -v
 ```
 
 To run the optional live integration tests using your configured `backend/.env`:
 
 ```powershell
 $env:RUN_LLM_INTEGRATION = "1"
-uv run pytest tests/test_perception_agent.py -k test_manual_live_perception_integration -v
+uv run pytest tests/test_specialist_agents.py -k test_manual_live_specialist_agents_integration -v
 Remove-Item Env:RUN_LLM_INTEGRATION
 ```
