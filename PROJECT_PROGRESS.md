@@ -15,6 +15,17 @@
 
 ## 2. Completed Features & Tasks
 
+### TokenRouter Migration (Completed — 2026-12-14)
+- **Description:** Migrated the primary LLM provider from Groq to TokenRouter (`LLM_PROVIDER=tokenrouter`, `LLM_BASE_URL=https://api.tokenrouter.com/v1`, `LLM_MODEL=openai/gpt-oss-20b`) preserving existing OpenAI SDK integration, per-agent API key isolation, context controller, OCR/vision pipeline, LangGraph workflow, and React telemetry dashboard.
+- **Implementation Details:**
+  - Added `DEFAULT_TOKENROUTER_BASE_URL` / `DEFAULT_PROVIDER_BASE_URLS` in `backend/app/core/config.py`, `resolve_llm_base_url()`, and integrated resolution in `agent_credentials.py` and `llm_client.py` (with `LLMClient.base_url` property and 400 auth/model-availability error detection).
+  - Extended `sanitize_error_message()` (`_SECRET_PATTERN` in `exceptions.py`) to redact `tr-*` and `trk_*` TokenRouter tokens alongside `sk-*`, `gsk_*`, and `Bearer` tokens.
+  - Updated `backend/.env.example` with sanitized TokenRouter placeholders (`YOUR_TOKENROUTER_KEY_1..8`) and migrated `backend/.env` to `LLM_PROVIDER=tokenrouter` + `LLM_BASE_URL=https://api.tokenrouter.com/v1` while retaining all 8 key slots in gitignored `.env`.
+  - Added comprehensive migration and error-matrix tests in `backend/tests/test_tokenrouter_migration.py`.
+- **Note on Supplied Keys:** Live verification against `https://api.tokenrouter.com/v1/models` confirmed the endpoint is reachable and OpenAI-compatible, and returned `401 Unauthorized` for the existing `gsk_*` keys until valid TokenRouter API keys replace them in `backend/.env`.
+
+---
+
 ### LLM JSON Validation & Safe Recovery Fix (Completed — 2026-12-14)
 - **Description:** Diagnosed and fixed `HTTP 400 - Failed to validate JSON` (`json_validate_failed`) on Groq (`openai/gpt-oss-20b`), primarily triggered in `ux_heuristics` due to reasoning tokens exhausting tight output token budgets (`700–900`) and provider/prompt validation gaps.
 - **Implementation Details:**

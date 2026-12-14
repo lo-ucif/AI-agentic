@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import SecretStr
 
-from app.core.config import Settings, get_settings
+from app.core.config import DEFAULT_PROVIDER_BASE_URLS, Settings, get_settings
 from app.core.exceptions import LLMConfigurationError
 
 ALL_AI_AGENTS: tuple[str, ...] = (
@@ -151,7 +151,12 @@ class AgentCredentialManager:
             override, prefix, "provider", "PROVIDER", self._settings.llm_provider
         )
         base_url = self._env_or_override(
-            override, prefix, "base_url", "BASE_URL", self._settings.llm_base_url
+            override,
+            prefix,
+            "base_url",
+            "BASE_URL",
+            self._settings.resolve_llm_base_url()
+            or DEFAULT_PROVIDER_BASE_URLS.get(provider.strip().lower(), ""),
         ).rstrip("/")
         model = self._env_or_override(
             override, prefix, "model", "MODEL", self._settings.llm_model

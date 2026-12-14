@@ -361,8 +361,8 @@ describe('Phase 13 Frontend Unit & Integration Tests', () => {
       agents: [
         {
           agent_name: 'perception',
-          provider: 'groq',
-          model: 'llama-3.3-70b-versatile',
+          provider: 'tokenrouter',
+          model: 'openai/gpt-oss-20b',
           api_key_configured: true,
           has_dedicated_key: true,
           key_group: 'abcd1234ef56',

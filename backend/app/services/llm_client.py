@@ -18,7 +18,7 @@ from openai import (
     RateLimitError,
 )
 
-from app.core.config import Settings, get_settings
+from app.core.config import DEFAULT_PROVIDER_BASE_URLS, Settings, get_settings
 from app.core.exceptions import (
     LLMAuthenticationError,
     LLMConfigurationError,
@@ -150,8 +150,20 @@ def _looks_like_invalid_model(message: str) -> bool:
         "does not exist",
         "unknown model",
         "decommissioned",
+        "model is unavailable",
+        "model not available",
+        "unsupported model",
     )
     return any(marker in lowered for marker in markers)
+
+
+def _looks_like_auth_error(message: str) -> bool:
+    """Detect authentication or invalid API key errors even when returned as 400."""
+    lowered = message.lower()
+    return any(
+        marker in lowered
+        for marker in ("invalid api key", "incorrect api key", "invalid_api_key", "unauthorized")
+    )
 
 
 class LLMClient:
@@ -180,7 +192,9 @@ class LLMClient:
         if self._credential is not None:
             self._api_key = self._credential.get_api_key()
             self._provider = self._credential.provider
-            self._base_url = self._credential.base_url
+            self._base_url = self._credential.base_url or DEFAULT_PROVIDER_BASE_URLS.get(
+                self._provider.strip().lower(), ""
+            )
             self._default_model = self._credential.model
             self._default_max_tokens = self._credential.max_output_tokens
             self._max_concurrent = self._credential.max_concurrent_requests
@@ -188,7 +202,7 @@ class LLMClient:
         else:
             self._api_key = self._settings.get_llm_api_key()
             self._provider = self._settings.llm_provider
-            self._base_url = self._settings.llm_base_url
+            self._base_url = self._settings.resolve_llm_base_url()
             self._default_model = self._settings.llm_model
             self._default_max_tokens = self._settings.llm_max_tokens
             self._max_concurrent = self._settings.llm_max_concurrent_per_key
@@ -215,6 +229,11 @@ class LLMClient:
     def provider(self) -> str:
         """Configured LLM provider identifier."""
         return self._provider
+
+    @property
+    def base_url(self) -> str:
+        """Configured OpenAI-compatible base URL."""
+        return self._base_url
 
     @property
     def default_model(self) -> str:
@@ -326,6 +345,10 @@ class LLMClient:
                 ) from exc
             except BadRequestError as exc:
                 safe_msg = sanitize_error_message(str(exc), self._api_key)
+                if _looks_like_auth_error(safe_msg):
+                    raise LLMAuthenticationError(
+                        "Authentication failed with the configured LLM provider. Please verify your API key."
+                    ) from exc
                 if _looks_like_too_large(safe_msg):
                     raise LLMRequestTooLargeError(
                         "The request is too large for the configured model or provider. "

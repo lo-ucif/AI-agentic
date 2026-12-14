@@ -3,7 +3,7 @@
 import re
 
 _SECRET_PATTERN = re.compile(
-    r"\b(?:sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9_-]{8,}|pk_[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]{8,})\b"
+    r"\b(?:sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9_-]{8,}|pk_[A-Za-z0-9_-]{8,}|tr-[A-Za-z0-9_-]{8,}|trk_[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]{8,})\b"
 )
 
 
@@ -162,7 +162,7 @@ class InvalidLLMResponseError(LLMError):
 
 
 class LLMJSONValidationError(LLMProviderError):
-    """Raised when the LLM provider rejects structured JSON output (e.g. Groq json_validate_failed)."""
+    """Raised when the LLM provider rejects structured JSON output (e.g. json_validate_failed)."""
 
     def __init__(
         self,

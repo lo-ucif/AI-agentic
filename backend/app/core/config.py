@@ -14,6 +14,11 @@ from app.core.exceptions import LLMConfigurationError
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 load_dotenv(BACKEND_DIR / ".env", override=False)
 
+DEFAULT_TOKENROUTER_BASE_URL = "https://api.tokenrouter.com/v1"
+DEFAULT_PROVIDER_BASE_URLS: dict[str, str] = {
+    "tokenrouter": DEFAULT_TOKENROUTER_BASE_URL,
+}
+
 
 def _parse_bool(value: str | None, default: bool = True) -> bool:
     """Parse a boolean environment variable string safely."""
@@ -364,9 +369,15 @@ class Settings(BaseModel):
         """Return the raw API key string without exposing it in repr/logs."""
         return self.llm_api_key.get_secret_value().strip()
 
+    def resolve_llm_base_url(self) -> str:
+        """Return configured LLM_BASE_URL or well-known default for the selected provider."""
+        if self.llm_base_url:
+            return self.llm_base_url.rstrip("/")
+        return DEFAULT_PROVIDER_BASE_URLS.get(self.llm_provider.strip().lower(), "")
+
     def is_llm_configured(self) -> bool:
         """Return True when the minimum required LLM settings are present."""
-        has_base_url = bool(self.llm_base_url) or self.llm_provider.lower() == "openai"
+        has_base_url = bool(self.resolve_llm_base_url()) or self.llm_provider.lower() == "openai"
         return bool(self.llm_provider and self.get_llm_api_key() and self.llm_model and has_base_url)
 
     def validate_llm_config(self) -> None:
@@ -378,7 +389,7 @@ class Settings(BaseModel):
             missing.append("LLM_API_KEY")
         if not self.llm_model:
             missing.append("LLM_MODEL")
-        if not self.llm_base_url and self.llm_provider.lower() != "openai":
+        if not self.resolve_llm_base_url() and self.llm_provider.lower() != "openai":
             missing.append("LLM_BASE_URL")
 
         if missing:

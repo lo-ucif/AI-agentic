@@ -472,7 +472,7 @@ Example response:
 ```
 
 ### Current Limitations
-- When the configured model is text-only (such as `openai/gpt-oss-20b` on Groq), the agent cannot inspect unlabelled icons, colors, or purely visual regions; it relies on OCR text/coordinates and flags `vision_used: false`.
+- When the configured model is text-only (such as `openai/gpt-oss-20b` on TokenRouter), the agent cannot inspect unlabelled icons, colors, or purely visual regions; it relies on OCR text/coordinates and flags `vision_used: false`.
 
 ---
 

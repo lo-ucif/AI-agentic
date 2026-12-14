@@ -210,7 +210,7 @@ def provider_supports_json_schema(provider: str | None, model_name: str | None) 
     model = (model_name or "").strip().lower()
     if prov == "openai" and any(p in model for p in ("gpt-4o", "gpt-4.1", "o3", "o4")):
         return True
-    # Groq gpt-oss and general OpenAI-compatible servers use json_object cleanly without schema quirks.
+    # TokenRouter and general OpenAI-compatible routers use json_object cleanly across models.
     return False
 
 
