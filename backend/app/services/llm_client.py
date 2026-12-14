@@ -149,8 +149,16 @@ def _extract_quota_error_details(
     lowered = safe_msg.lower()
 
     is_quota = (
-        raw_code in {"insufficient_user_quota", "insufficient_quota", "quota_exceeded"}
+        raw_code
+        in {
+            "insufficient_user_quota",
+            "insufficient_quota",
+            "insufficient_balance_error",
+            "quota_exceeded",
+        }
         or "insufficient_user_quota" in lowered
+        or "insufficient_balance" in lowered
+        or "insufficient balance" in lowered
         or "account quota is running low" in lowered
         or "recharge" in lowered
         or "insufficient quota" in lowered
@@ -440,14 +448,14 @@ class LLMClient:
                         "LLM rate limit exceeded (429). Please wait before retrying or check your quota.",
                         retry_after=retry_after,
                     ) from exc
-                if status_code == 403:
+                if status_code in (402, 403):
                     is_quota, err_code, safe_detail = _extract_quota_error_details(
                         exc, self._api_key
                     )
-                    if is_quota:
+                    if is_quota or status_code == 402:
                         raise LLMQuotaExceededError(
-                            f"Provider account quota exhausted ({err_code}): {safe_detail}",
-                            status_code=403,
+                            f"Provider account quota/balance exhausted ({err_code}): {safe_detail}",
+                            status_code=status_code,
                             error_code=err_code,
                         ) from exc
                     raise LLMAuthenticationError(

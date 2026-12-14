@@ -62,6 +62,8 @@ _VISION_MODEL_PATTERNS: tuple[str, ...] = (
     "qwen2-vl",
     "pixtral",
     "llava",
+    "deepseek-flash",
+    "deepseek-v4-pro",
 )
 
 _COMPONENT_TYPE_ALIASES: dict[str, ComponentType] = {

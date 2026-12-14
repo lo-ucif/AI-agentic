@@ -17,6 +17,7 @@ load_dotenv(BACKEND_DIR / ".env", override=False)
 DEFAULT_TOKENROUTER_BASE_URL = "https://api.tokenrouter.com/v1"
 DEFAULT_PROVIDER_BASE_URLS: dict[str, str] = {
     "tokenrouter": DEFAULT_TOKENROUTER_BASE_URL,
+    "deepseek": "https://api.deepseek.com/v1",
 }
 
 
