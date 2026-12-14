@@ -7,13 +7,37 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 05 — System Prompts Engineering** (Completed & Verified)
-- **Overall Completion Progress:** `5` phases completed (Phase 01 Setup + Phase 02 LLM API + Phase 03 Image Processing + Phase 04 OCR Integration + Phase 05 System Prompts Engineering; Phase 06+ awaiting user specification/approval).
+- **Current Phase:** **PHASE 06 — Interface Perception Agent** (Completed & Verified)
+- **Overall Completion Progress:** `6` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent; Phase 07+ awaiting user specification/approval).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Phase 06 — Interface Perception Agent (Completed — 2026-12-14)
+- **Description:** Implemented the first operational AI Agent (`InterfacePerceptionAgent`), its Pydantic input/output schemas, coordination service (`PerceptionService`), and FastAPI endpoints (`/api/v1/agents/perception/*`), reusing Phase 02 `LLMClient`, Phase 03 image metadata/quality, Phase 04 OCR results, and Phase 05 `perception.txt`.
+- **Implementation Details:**
+  - Extended `backend/app/core/config.py`, `backend/.env.example`, `backend/.env`, and `.gitignore` with `LLM_SUPPORTS_VISION` and `PERCEPTION_DIR=storage/perception` (`backend/storage/perception/`).
+  - Extended `backend/app/core/exceptions.py` with `InvalidLLMResponseError` (`INVALID_LLM_RESPONSE`, 502), `VisionNotSupportedError` (`VISION_NOT_SUPPORTED`, 400), and `AgentResultNotFoundError` (404).
+  - Extended `backend/app/services/llm_client.py` (`chat_completion`) to accept multimodal content blocks and optional `response_format` without breaking Phase 02 callers.
+  - Created `backend/app/schemas/perception.py` & `__init__.py` (`COMPONENT_TYPES`, `PerceptionBoundingBox`, `InterfaceRegion`, `DetectedComponent`, `PerceptionObservation`, `PerceptionFinding`, `PerceptionInput`, `PerceptionAnalyzeRequest`, `PerceptionResult`, `PerceptionStatusResponse`).
+  - Created `backend/app/agents/perception_agent.py` & `__init__.py` (`InterfacePerceptionAgent`, `model_supports_vision`, `build_perception_user_prompt`, `validate_perception_bounds`) with strict bounds/confidence validation, JSON-mode fallback, non-secret lifecycle logging, and explicit OCR-only limitation reporting when the active model is text-only.
+  - Created `backend/app/services/perception_service.py` coordinating image retrieval, metadata/quality, saved OCR lookup, agent execution, and `.perception.json` persistence.
+  - Created `backend/app/api/routes/perception.py` and registered it in `backend/app/api/routes/__init__.py`.
+  - Created `backend/tests/test_perception_agent.py` with mocked unit/API tests plus an optional live integration test (`RUN_LLM_INTEGRATION=1`).
+- **Files Created or Modified:**
+  - Created: `backend/app/schemas/__init__.py`, `backend/app/schemas/perception.py`, `backend/app/agents/perception_agent.py`, `backend/app/services/perception_service.py`, `backend/app/api/routes/perception.py`, `backend/tests/test_perception_agent.py`, `backend/storage/perception/`
+  - Modified: `backend/app/agents/__init__.py`, `backend/app/api/routes/__init__.py`, `backend/app/core/config.py`, `backend/app/core/exceptions.py`, `backend/app/services/llm_client.py`, `backend/.env.example`, `backend/.env`, `.gitignore`, `README.md`, `PROJECT_PROGRESS.md`
+- **Tests Performed & Results:**
+  - `uv run pytest -v` (from `backend/`): **113 passed, 2 skipped** (all 6 mocked/unit/API tests in `test_perception_agent.py` passed; live integration tests skipped by default).
+  - `RUN_LLM_INTEGRATION=1 uv run pytest tests/test_perception_agent.py -k test_manual_live_perception_integration -v`: **1 passed in 3.25s** against Groq (`openai/gpt-oss-20b`).
+  - Live ASGI server check (`uvicorn app.main:app --host 127.0.0.1 --port 8770`):
+    - `GET /api/v1/agents/perception/status` -> `200 OK` (`available: true`, `vision_supported: false`, `ocr_available: true`)
+    - `POST /api/v1/agents/perception/{image_id}/analyze` -> `200 OK` (`status: "partial"`, `vision_used: false`, 3 grounded OCR components `COMP-001`..`COMP-003` with bounded coordinates, `processing_time_ms: 1512`)
+    - `GET /api/v1/agents/perception/{image_id}/results` -> `200 OK` (persisted JSON retrieved cleanly)
+
+---
 
 ### Phase 05 — System Prompts Engineering (Completed — 2026-12-14)
 - **Description:** Designed and validated seven independent, evidence-grounded System Prompts for the Usability Evaluator AI Agents and implemented a secure prompt-loading and structural-validation layer, strictly without RAG, embeddings, vector databases, LangGraph, or agent runtime calls.
@@ -155,15 +179,14 @@
 
 ## 3. Features Currently Being Developed
 
-- None (Phase 05 is complete; awaiting user instructions/approval for Phase 06).
+- None (Phase 06 is complete; awaiting user instructions/approval for Phase 07).
 
 ---
 
 ## 4. Pending Tasks
 
-- **Phase 06+ (Not Started — awaiting user specification):**
-  - Implement the 7 specialized AI agents (`backend/app/agents/`) consuming `app.prompts.load_system_prompt` and `app.services.llm_service` (no RAG, embeddings, or vector databases):
-    1. Interface Perception Agent
+- **Phase 07+ (Not Started — awaiting user specification):**
+  - Implement remaining 6 specialized AI agents (`backend/app/agents/`) consuming `app.prompts.load_system_prompt` and `app.services.llm_client`:
     2. Layout Analysis Agent
     3. Accessibility Agent
     4. Heuristic Evaluation Agent
@@ -196,6 +219,7 @@
 13. **OCR Language Validation & Non-LLM Extraction:** `ocr_engine.py` validates `+`-separated language codes against `pytesseract.get_languages()` and strictly uses `pytesseract.image_to_data` without LLM post-processing, RAG, or translation.
 14. **No RAG / Embeddings Architecture Constraint:** Future AI agents will use System Prompts only; no RAG, embeddings, or vector databases will be introduced.
 15. **Prompt Storage & Security:** Prompts are stored externally as `.txt` files under `backend/app/prompts/`, loaded through `validate_agent_name()` (`^[a-z][a-z0-9_]*$`) + `.is_relative_to(prompts_dir)` to prevent path traversal, cached via `functools.lru_cache` with `clear_prompt_cache()`, and verified structurally without LLM calls via `validate_all_prompts()`.
+16. **Vision Capability Gating & JSON Mode Fallback:** `model_supports_vision()` conservatively detects multimodal support (with optional `LLM_SUPPORTS_VISION` override) so text-only models never receive base64 image payloads; `InterfacePerceptionAgent` attempts `response_format={"type": "json_object"}` and falls back to safe JSON extraction if unsupported.
 
 ---
 
@@ -203,14 +227,14 @@
 
 - **Tesseract Language Packs on Host:** `tesseract v5.5.3.20260724` is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe` with `eng` and `osd` in `tessdata/`. French (`fra.traineddata`) is NOT installed on this host yet, so local `backend/.env` uses `OCR_DEFAULT_LANGUAGE=eng` (while `backend/.env.example` documents `eng+fra`). Requesting `fra` or `eng+fra` on a machine without `fra.traineddata` returns a clear 400 `ocr_language_error` explaining how to install it.
 - **Tesseract PSM Behavior on Bordered UI Boxes:** With `OCR_DEFAULT_PSM=6` (single uniform text block), Tesseract may ignore single words enclosed inside tight high-contrast rectangular borders if treated as non-text graphics; callers can override `psm` (e.g., `3` or `11`) per extraction request via `POST /api/v1/ocr/{image_id}/extract`.
-- **Phase 06+ Scope Not Implemented:** No AI agents, LangGraph workflows, Playwright scenarios, or frontend code exist yet by design.
-- **Prompt Validation Scope:** Phase 05 validates prompt existence, non-emptiness, required sections, JSON rules, and evidence/severity/confidence guidelines structurally without making live LLM API calls.
+- **Text-Only Model on Active Groq Config:** `openai/gpt-oss-20b` on Groq is text-only (`vision_supported: false`) with an 8,000 TPM free-tier quota, so Perception runs in OCR + metadata mode unless a vision-capable model is configured.
+- **Phase 07+ Scope Not Implemented:** The remaining 6 AI agents, LangGraph workflows, Playwright scenarios, and frontend code are not implemented yet by design.
 
 ---
 
 ## 7. Exact Next Steps for Next Agent
 
-1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
-2. Wait for or read the user's **Phase 06** specification before modifying code.
-3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (107 mocked/local tests) remains green without spending LLM API credits.
-4. Consume `app.prompts.load_system_prompt`, `app.vision`, `app.ocr.ocr_service`, and `app.services.llm_service` when building Phase 06+ agents (System Prompts only — no RAG/embeddings/vector DBs), and update `PROJECT_PROGRESS.md` immediately after completing each task.
+1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
+2. Wait for or read the user's **Phase 07** specification before modifying code.
+3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (113 mocked/local tests) remains green without spending LLM API credits.
+4. Reuse `PerceptionService` / `PerceptionResult`, `app.prompts.load_system_prompt`, and `app.services.llm_client` when building Phase 07+ agents, and update `PROJECT_PROGRESS.md` immediately after completing each task.

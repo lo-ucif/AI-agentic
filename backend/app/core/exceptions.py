@@ -142,6 +142,31 @@ class LLMEmptyResponseError(LLMError):
         )
 
 
+class InvalidLLMResponseError(LLMError):
+    """Raised when the LLM returns malformed or schema-invalid JSON."""
+
+    def __init__(self, message: str = "The LLM returned an invalid structured response.") -> None:
+        super().__init__(
+            message,
+            status_code=502,
+            error_code="INVALID_LLM_RESPONSE",
+        )
+
+
+class VisionNotSupportedError(LLMError):
+    """Raised when image input is required but the configured model does not support vision."""
+
+    def __init__(
+        self,
+        message: str = "The configured LLM model does not support image/vision inputs.",
+    ) -> None:
+        super().__init__(
+            message,
+            status_code=400,
+            error_code="VISION_NOT_SUPPORTED",
+        )
+
+
 class ImageProcessingError(Exception):
     """Base exception for image upload, validation, loading, and preprocessing errors."""
 
@@ -291,3 +316,10 @@ class PromptValidationError(PromptError):
 
     def __init__(self, message: str = "System prompt validation failed.") -> None:
         super().__init__(message, status_code=422, error_code="prompt_validation_error")
+
+
+class AgentResultNotFoundError(PromptError):
+    """Raised when saved analysis results for an agent and image_id do not exist."""
+
+    def __init__(self, message: str = "Agent analysis results not found for this image.") -> None:
+        super().__init__(message, status_code=404, error_code="agent_result_not_found")

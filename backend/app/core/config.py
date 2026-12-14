@@ -82,6 +82,13 @@ class Settings(BaseModel):
         default_factory=lambda: _env_float("LLM_TIMEOUT", 60.0),
         validate_default=True,
     )
+    llm_supports_vision: bool | None = Field(
+        default_factory=lambda: (
+            _parse_bool(os.getenv("LLM_SUPPORTS_VISION"))
+            if os.getenv("LLM_SUPPORTS_VISION") and os.getenv("LLM_SUPPORTS_VISION", "").strip()
+            else None
+        )
+    )
 
     max_image_size_mb: float = Field(
         default_factory=lambda: _env_float("MAX_IMAGE_SIZE_MB", 10.0),
@@ -115,6 +122,10 @@ class Settings(BaseModel):
     )
     ocr_dir: str = Field(
         default_factory=lambda: _env_str("OCR_DIR", "storage/ocr"),
+        validate_default=True,
+    )
+    perception_dir: str = Field(
+        default_factory=lambda: _env_str("PERCEPTION_DIR", "storage/perception"),
         validate_default=True,
     )
 
@@ -157,7 +168,7 @@ class Settings(BaseModel):
             raise ValueError("MAX_IMAGE_SIZE_MB must be greater than 0.")
         return value
 
-    @field_validator("upload_dir", "processed_dir", "annotated_dir", "ocr_dir")
+    @field_validator("upload_dir", "processed_dir", "annotated_dir", "ocr_dir", "perception_dir")
     @classmethod
     def _validate_dir_not_empty(cls, value: str) -> str:
         cleaned = value.strip()
@@ -215,6 +226,10 @@ class Settings(BaseModel):
     def get_ocr_dir(self) -> Path:
         """Return resolved OCR result directory, creating it if missing."""
         return self._resolve_dir(self.ocr_dir)
+
+    def get_perception_dir(self) -> Path:
+        """Return resolved perception agent result directory, creating it if missing."""
+        return self._resolve_dir(self.perception_dir)
 
     def get_llm_api_key(self) -> str:
         """Return the raw API key string without exposing it in repr/logs."""

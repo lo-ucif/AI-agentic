@@ -139,12 +139,13 @@ class LLMClient:
 
     def chat_completion(
         self,
-        messages: Sequence[dict[str, str]],
+        messages: Sequence[dict[str, Any]],
         *,
         model: str | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
         timeout: float | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> LLMCompletionResult:
         """Send a chat completion request and return normalized text and metadata."""
         if not messages:
@@ -170,14 +171,18 @@ class LLMClient:
         )
 
         started_at = time.perf_counter()
+        create_kwargs: dict[str, Any] = {
+            "model": target_model,
+            "messages": list(messages),
+            "temperature": target_temperature,
+            "max_tokens": target_max_tokens,
+            "timeout": target_timeout,
+        }
+        if response_format is not None:
+            create_kwargs["response_format"] = response_format
+
         try:
-            response = self._client.chat.completions.create(
-                model=target_model,
-                messages=list(messages),
-                temperature=target_temperature,
-                max_tokens=target_max_tokens,
-                timeout=target_timeout,
-            )
+            response = self._client.chat.completions.create(**create_kwargs)
         except (AuthenticationError, PermissionDeniedError) as exc:
             logger.warning("LLM authentication failed for provider=%s", self._settings.llm_provider)
             raise LLMAuthenticationError(

@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 05 — System Prompts Engineering** (7 independent Agent System Prompts, `prompt_loader.py`, structural validation, and tests).
+> **Current Status:** **Phase 06 — Interface Perception Agent** (first operational AI Agent combining Phase 03 image data, Phase 04 OCR results, Phase 05 `perception.txt`, and Phase 02 `LLMClient` via FastAPI).
 
 ---
 
@@ -24,7 +24,7 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 
 ## Technologies Used
 
-### Backend (Phases 01–05)
+### Backend (Phases 01–06)
 - **Python 3.11+** (tested with Python 3.13 via `uv`)
 - **uv** — fast Python environment and dependency manager
 - **FastAPI** & **Uvicorn** — API framework and ASGI server
@@ -55,15 +55,20 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   │       ├── __init__.py  # Aggregated /api/v1 router
 │   │   │       ├── llm.py       # LLM status & test endpoints
 │   │   │       ├── images.py    # Image upload, metadata, preprocess, quality, preview
-│   │   │       └── ocr.py       # OCR status, extract & saved results endpoints
+│   │   │       ├── ocr.py       # OCR status, extract & saved results endpoints
+│   │   │       └── perception.py# Perception Agent status, analyze & results endpoints
 │   │   ├── core/
 │   │   │   ├── __init__.py
 │   │   │   ├── config.py        # Application, LLM, image & OCR settings (.env)
 │   │   │   └── exceptions.py    # Custom LLM, image & OCR exceptions
 │   │   ├── services/
 │   │   │   ├── __init__.py
-│   │   │   ├── llm_client.py    # OpenAI-compatible client wrapper
-│   │   │   └── llm_service.py   # High-level text generation & connection check
+│   │   │   ├── llm_client.py        # OpenAI-compatible client wrapper
+│   │   │   ├── llm_service.py       # High-level text generation & connection check
+│   │   │   └── perception_service.py# Coordinates image, OCR & Perception Agent
+│   │   ├── schemas/
+│   │   │   ├── __init__.py
+│   │   │   └── perception.py        # Pydantic models for Perception Agent I/O
 │   │   ├── vision/
 │   │   │   ├── __init__.py
 │   │   │   ├── image_validator.py     # Upload validation, sanitization & storage
@@ -89,12 +94,14 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   │   ├── interaction_simulation.txt
 │   │   │   ├── recommendation.txt
 │   │   │   └── validation.txt
-│   │   ├── agents/              # 7 specialized AI agents (future phases)
+│   │   ├── agents/
+│   │   │   ├── __init__.py
+│   │   │   └── perception_agent.py  # Interface Perception Agent (Phase 06)
 │   │   ├── checks/              # Accessibility & heuristic checks (future phases)
 │   │   ├── graph/               # LangGraph workflows (future phases)
 │   │   ├── browser/             # Playwright automation (future phases)
 │   │   └── reports/             # Report generation (future phases)
-│   ├── storage/                 # Runtime uploads, processed, annotated & OCR JSON
+│   ├── storage/                 # Runtime uploads, processed, annotated, OCR & perception JSON
 │   ├── tests/
 │   │   ├── __init__.py
 │   │   ├── test_setup.py
@@ -107,7 +114,8 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   ├── test_image_preprocessor.py
 │   │   ├── test_image_quality.py
 │   │   ├── test_ocr.py
-│   │   └── test_prompts.py
+│   │   ├── test_prompts.py
+│   │   └── test_perception_agent.py
 │   ├── data/
 │   │   └── examples/            # Sample inputs for future phases
 │   ├── .env.example             # Environment variable template
@@ -325,25 +333,82 @@ To add or modify a prompt:
 
 ---
 
+## Interface Perception Agent (Phase 06)
+
+### What It Does & Architecture Position
+The **Interface Perception Agent** is the first operational AI Agent in the pipeline (`Image Processing -> OCR Integration -> Interface Perception Agent -> Structured JSON`). It inspects an uploaded screenshot's metadata, quality warnings, OCR text + bounding boxes, and (when a vision-capable LLM is configured) the screenshot image itself to produce a grounded inventory of regions, visible UI components, observations, uncertainties, and limitations.
+
+- **System Prompt:** Loaded exclusively via `load_system_prompt("perception")` from `backend/app/prompts/perception.txt`.
+- **LLM Integration:** Reuses `LLMClient` (`app/services/llm_client.py`) with JSON mode (`response_format={"type": "json_object"}` with safe fallback) and explicit vision-capability detection (`model_supports_vision()` / optional `LLM_SUPPORTS_VISION` env var). Text-only models never receive raw image bytes and explicitly report the OCR-only limitation.
+
+### Perception API Endpoints (PowerShell)
+
+1. **Check Agent Readiness:**
+   ```powershell
+   Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/agents/perception/status"
+   ```
+2. **Run Perception Analysis** *(requires prior image upload and OCR extraction)*:
+   ```powershell
+   Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/api/v1/agents/perception/$imageId/analyze"
+   ```
+3. **Retrieve Saved Perception Results:**
+   ```powershell
+   Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/agents/perception/$imageId/results"
+   ```
+
+Example response:
+```json
+{
+  "agent_name": "perception",
+  "status": "partial",
+  "image_id": "2616323fae2c4deda48e95e69b3c9b3b",
+  "model": "openai/gpt-oss-20b",
+  "vision_used": false,
+  "platform_hint": "unknown",
+  "interface_description": "unknown",
+  "interface_regions": [],
+  "components": [
+    {
+      "id": "COMP-001",
+      "type": "heading",
+      "label": "Welcome to our website",
+      "visible_text": "Welcome to our website",
+      "bounding_box": { "x": 61, "y": 48, "width": 391, "height": 28 },
+      "confidence": 0.955,
+      "evidence_source": "ocr",
+      "verification_status": "needs_review"
+    }
+  ],
+  "limitations": [
+    "Configured model 'openai/gpt-oss-20b' does not support vision image inputs; analysis was performed using OCR results and image metadata only."
+  ],
+  "processing_time_ms": 1512
+}
+```
+
+### Current Limitations
+- When the configured model is text-only (such as `openai/gpt-oss-20b` on Groq), the agent cannot inspect unlabelled icons, colors, or purely visual regions; it relies on OCR text/coordinates and flags `vision_used: false`.
+
+---
+
 ## Running Tests
 
-From the `backend` directory (runs mocked LLM, image, OCR, and prompt tests without consuming LLM API credits):
+From the `backend` directory (runs all mocked LLM, image, OCR, prompt, and Perception Agent tests without consuming LLM API credits):
 
 ```powershell
 uv run pytest -v
 ```
 
-Run only OCR or prompt tests:
+Run only Perception Agent tests (mocked):
 
 ```powershell
-uv run pytest tests/test_ocr.py -v
-uv run pytest tests/test_prompts.py -v
+uv run pytest tests/test_perception_agent.py -v
 ```
 
-To run the optional live integration test using your configured `backend/.env`:
+To run the optional live integration tests using your configured `backend/.env`:
 
 ```powershell
 $env:RUN_LLM_INTEGRATION = "1"
-uv run pytest tests/test_llm_service.py -k test_manual_live_llm_integration -v
+uv run pytest tests/test_perception_agent.py -k test_manual_live_perception_integration -v
 Remove-Item Env:RUN_LLM_INTEGRATION
 ```
