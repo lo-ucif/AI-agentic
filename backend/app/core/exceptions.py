@@ -254,3 +254,40 @@ class OCRResultNotFoundError(OCRError):
 
     def __init__(self, message: str = "OCR results not found for this image.") -> None:
         super().__init__(message, status_code=404, error_code="ocr_result_not_found")
+
+
+class PromptError(Exception):
+    """Base exception for System Prompt loading and validation errors."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 500,
+        error_code: str = "prompt_error",
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.error_code = error_code
+
+
+class InvalidAgentNameError(PromptError):
+    """Raised when an Agent name is invalid or contains unsafe path characters."""
+
+    def __init__(self, message: str = "Invalid agent prompt name.") -> None:
+        super().__init__(message, status_code=400, error_code="invalid_agent_name")
+
+
+class PromptNotFoundError(PromptError):
+    """Raised when the requested System Prompt file does not exist or is empty."""
+
+    def __init__(self, message: str = "System prompt file was not found.") -> None:
+        super().__init__(message, status_code=404, error_code="prompt_not_found")
+
+
+class PromptValidationError(PromptError):
+    """Raised when one or more System Prompt files fail structural validation."""
+
+    def __init__(self, message: str = "System prompt validation failed.") -> None:
+        super().__init__(message, status_code=422, error_code="prompt_validation_error")

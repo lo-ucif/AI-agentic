@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 04 — OCR Integration** (modular image processing pipeline + Tesseract OCR text and bounding-box extraction via FastAPI).
+> **Current Status:** **Phase 05 — System Prompts Engineering** (7 independent Agent System Prompts, `prompt_loader.py`, structural validation, and tests).
 
 ---
 
@@ -24,7 +24,7 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 
 ## Technologies Used
 
-### Backend (Phases 01–04)
+### Backend (Phases 01–05)
 - **Python 3.11+** (tested with Python 3.13 via `uv`)
 - **uv** — fast Python environment and dependency manager
 - **FastAPI** & **Uvicorn** — API framework and ASGI server
@@ -79,6 +79,16 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   │   ├── text_extractor.py# Word-level coordinate & confidence filtering
 │   │   │   ├── text_processor.py# Whitespace normalization & line grouping
 │   │   │   └── ocr_service.py   # Reusable extraction, persistence & status service
+│   │   ├── prompts/
+│   │   │   ├── __init__.py
+│   │   │   ├── prompt_loader.py # Safe prompt loading & structural validation
+│   │   │   ├── perception.txt
+│   │   │   ├── layout_analysis.txt
+│   │   │   ├── accessibility.txt
+│   │   │   ├── heuristic_evaluation.txt
+│   │   │   ├── interaction_simulation.txt
+│   │   │   ├── recommendation.txt
+│   │   │   └── validation.txt
 │   │   ├── agents/              # 7 specialized AI agents (future phases)
 │   │   ├── checks/              # Accessibility & heuristic checks (future phases)
 │   │   ├── graph/               # LangGraph workflows (future phases)
@@ -96,7 +106,8 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   ├── test_image_metadata.py
 │   │   ├── test_image_preprocessor.py
 │   │   ├── test_image_quality.py
-│   │   └── test_ocr.py
+│   │   ├── test_ocr.py
+│   │   └── test_prompts.py
 │   ├── data/
 │   │   └── examples/            # Sample inputs for future phases
 │   ├── .env.example             # Environment variable template
@@ -281,18 +292,52 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/ocr/$imageId/results"
 
 ---
 
+## System Prompts Architecture (Phase 05)
+
+### Why System Prompts Instead of RAG
+In this architecture, each specialized AI Agent is governed exclusively by its own **System Prompt** stored in `backend/app/prompts/`. We intentionally do **not** use RAG, embeddings, vector databases, or external document-retrieval pipelines:
+- Usability heuristics (Nielsen's 10 heuristics), WCAG visual principles, evidence rules, severity levels, confidence rubrics, and JSON schemas are finite, well-defined domain rules that fit cleanly and deterministically inside structured System Prompts.
+- Grounding comes directly from the screenshot metadata, OpenCV image indicators, Tesseract OCR results, and Playwright execution logs supplied at runtime—preventing retrieval drift or hallucinated external citations.
+
+### Seven Specialized Agent Prompts
+1. **`perception.txt` (`perception`)** — Inventories visible UI components, text, bounding boxes, and interface regions from visual/OCR inputs without evaluating or recommending changes.
+2. **`layout_analysis.txt` (`layout_analysis`)** — Evaluates spatial alignment, spacing, margins, grouping, visual hierarchy, density, overlap, and responsive clues.
+3. **`accessibility.txt` (`accessibility`)** — Evaluates visually observable accessibility barriers (readability, contrast clues, labels, color-only cues, focus/target indicators) referencing WCAG while explicitly flagging non-verifiable DOM/keyboard/screen-reader limits.
+4. **`heuristic_evaluation.txt` (`heuristic_evaluation`)** — Evaluates the interface against Nielsen's 10 Usability Heuristics based on observable evidence.
+5. **`interaction_simulation.txt` (`interaction_simulation`)** — Analyzes interactive flows and Playwright execution logs while distinguishing verified browser outcomes from static assumptions.
+6. **`recommendation.txt` (`recommendation`)** — Converts validated/grouped findings into prioritized, actionable improvements without inventing new problems.
+7. **`validation.txt` (`validation`)** — Audits all findings and recommendations for evidential support, duplicates, contradictions, severity proportionality, and calibrated confidence.
+
+### Loading & Validating Prompts
+Use [`backend/app/prompts/prompt_loader.py`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/backend/app/prompts/prompt_loader.py):
+
+```python
+from app.prompts import load_system_prompt, validate_all_prompts
+
+prompt = load_system_prompt("perception")
+reports = validate_all_prompts(raise_on_error=True)
+```
+
+To add or modify a prompt:
+1. Edit the corresponding `.txt` file under `backend/app/prompts/` (or add `<agent_name>.txt` and register it in `AGENT_PROMPT_NAMES`).
+2. Keep all required sections (Agent Identity, Main Objective, Responsibilities, Scope and Limitations, Evidence Requirements, Severity, Confidence, Output JSON Schema, Error-Handling Behavior).
+3. Run `uv run pytest tests/test_prompts.py -v` (and call `clear_prompt_cache()` if reloading dynamically inside a long-running process).
+
+---
+
 ## Running Tests
 
-From the `backend` directory (runs mocked LLM unit tests + Phase 03 image + Phase 04 OCR tests without consuming LLM API credits):
+From the `backend` directory (runs mocked LLM, image, OCR, and prompt tests without consuming LLM API credits):
 
 ```powershell
 uv run pytest -v
 ```
 
-Run only OCR tests:
+Run only OCR or prompt tests:
 
 ```powershell
 uv run pytest tests/test_ocr.py -v
+uv run pytest tests/test_prompts.py -v
 ```
 
 To run the optional live integration test using your configured `backend/.env`:

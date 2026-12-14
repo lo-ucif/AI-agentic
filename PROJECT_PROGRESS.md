@@ -7,13 +7,30 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 04 — OCR Integration** (Completed & Verified)
-- **Overall Completion Progress:** `4` phases completed (Phase 01 Setup + Phase 02 LLM API + Phase 03 Image Processing + Phase 04 OCR Integration; Phase 05+ awaiting user specification/approval).
+- **Current Phase:** **PHASE 05 — System Prompts Engineering** (Completed & Verified)
+- **Overall Completion Progress:** `5` phases completed (Phase 01 Setup + Phase 02 LLM API + Phase 03 Image Processing + Phase 04 OCR Integration + Phase 05 System Prompts Engineering; Phase 06+ awaiting user specification/approval).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Phase 05 — System Prompts Engineering (Completed — 2026-12-14)
+- **Description:** Designed and validated seven independent, evidence-grounded System Prompts for the Usability Evaluator AI Agents and implemented a secure prompt-loading and structural-validation layer, strictly without RAG, embeddings, vector databases, LangGraph, or agent runtime calls.
+- **Implementation Details:**
+  - Added `PromptError`, `InvalidAgentNameError` (400), `PromptNotFoundError` (404), and `PromptValidationError` (422) in `backend/app/core/exceptions.py`.
+  - Created `backend/app/prompts/prompt_loader.py` and `backend/app/prompts/__init__.py` providing `load_system_prompt()`, `validate_agent_name()`, `list_available_prompts()`, `clear_prompt_cache()`, `validate_prompt_file()`, and `validate_all_prompts()`.
+  - Authored all seven independent `.txt` prompts in `backend/app/prompts/`: `perception.txt`, `layout_analysis.txt`, `accessibility.txt`, `heuristic_evaluation.txt`, `interaction_simulation.txt`, `recommendation.txt`, and `validation.txt`—each containing identity, objective, responsibilities, restrictions, input data, methodology, evaluation rules, evidence requirements (`"Possible issue — insufficient evidence for confirmation."`), 5-level severity classification, 0.0–1.0 confidence rubric, strict JSON-only output schema, and error-handling behavior.
+  - Created `backend/tests/test_prompts.py` covering prompt loading, uniqueness, nonexistent prompt handling, invalid agent names, path traversal protection, structural validation, JSON/evidence/severity/confidence rules, and domain-specific rules.
+- **Files Created or Modified:**
+  - Created: `backend/app/prompts/__init__.py`, `backend/app/prompts/prompt_loader.py`, `backend/app/prompts/perception.txt`, `backend/app/prompts/layout_analysis.txt`, `backend/app/prompts/accessibility.txt`, `backend/app/prompts/heuristic_evaluation.txt`, `backend/app/prompts/interaction_simulation.txt`, `backend/app/prompts/recommendation.txt`, `backend/app/prompts/validation.txt`, `backend/tests/test_prompts.py`
+  - Modified: `backend/app/core/exceptions.py`, `README.md`, `PROJECT_PROGRESS.md`
+- **Tests Performed & Results:**
+  - `validate_all_prompts(raise_on_error=True)`: all 7 prompts validated (`is_valid=True`, `missing_requirements=[]`).
+  - `load_system_prompt("perception")`: loaded 6,914 characters cleanly.
+  - `uv run pytest -v` (from `backend/`): **107 passed, 1 skipped in 2.94s** (all 32 tests in `tests/test_prompts.py` passed alongside Phases 01–04).
+
+---
 
 ### Phase 04 — OCR Integration (Completed — 2026-12-14)
 - **Description:** Integrated Tesseract OCR (`pytesseract`) into the backend to extract visible text, bounding boxes, layout hierarchy, and confidence scores from uploaded or preprocessed screenshots, without using any LLM, RAG, embeddings, or AI agents.
@@ -138,14 +155,14 @@
 
 ## 3. Features Currently Being Developed
 
-- None (Phase 04 is complete; awaiting user instructions/approval for Phase 05).
+- None (Phase 05 is complete; awaiting user instructions/approval for Phase 06).
 
 ---
 
 ## 4. Pending Tasks
 
-- **Phase 05+ (Not Started — awaiting user specification):**
-  - Implement the 7 specialized AI agents (`backend/app/agents/`) using System Prompts (no RAG, embeddings, or vector databases):
+- **Phase 06+ (Not Started — awaiting user specification):**
+  - Implement the 7 specialized AI agents (`backend/app/agents/`) consuming `app.prompts.load_system_prompt` and `app.services.llm_service` (no RAG, embeddings, or vector databases):
     1. Interface Perception Agent
     2. Layout Analysis Agent
     3. Accessibility Agent
@@ -178,6 +195,7 @@
 12. **Modular API Routes Package:** Migrated `backend/app/api/routes.py` into `backend/app/api/routes/` (`__init__.py`, `llm.py`, `images.py`, `ocr.py`) preserving the `/api/v1` router import path in `app/main.py`.
 13. **OCR Language Validation & Non-LLM Extraction:** `ocr_engine.py` validates `+`-separated language codes against `pytesseract.get_languages()` and strictly uses `pytesseract.image_to_data` without LLM post-processing, RAG, or translation.
 14. **No RAG / Embeddings Architecture Constraint:** Future AI agents will use System Prompts only; no RAG, embeddings, or vector databases will be introduced.
+15. **Prompt Storage & Security:** Prompts are stored externally as `.txt` files under `backend/app/prompts/`, loaded through `validate_agent_name()` (`^[a-z][a-z0-9_]*$`) + `.is_relative_to(prompts_dir)` to prevent path traversal, cached via `functools.lru_cache` with `clear_prompt_cache()`, and verified structurally without LLM calls via `validate_all_prompts()`.
 
 ---
 
@@ -185,13 +203,14 @@
 
 - **Tesseract Language Packs on Host:** `tesseract v5.5.3.20260724` is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe` with `eng` and `osd` in `tessdata/`. French (`fra.traineddata`) is NOT installed on this host yet, so local `backend/.env` uses `OCR_DEFAULT_LANGUAGE=eng` (while `backend/.env.example` documents `eng+fra`). Requesting `fra` or `eng+fra` on a machine without `fra.traineddata` returns a clear 400 `ocr_language_error` explaining how to install it.
 - **Tesseract PSM Behavior on Bordered UI Boxes:** With `OCR_DEFAULT_PSM=6` (single uniform text block), Tesseract may ignore single words enclosed inside tight high-contrast rectangular borders if treated as non-text graphics; callers can override `psm` (e.g., `3` or `11`) per extraction request via `POST /api/v1/ocr/{image_id}/extract`.
-- **Phase 05+ Scope Not Implemented:** No AI agents, system prompts, LangGraph workflows, Playwright scenarios, or frontend code exist yet by design.
+- **Phase 06+ Scope Not Implemented:** No AI agents, LangGraph workflows, Playwright scenarios, or frontend code exist yet by design.
+- **Prompt Validation Scope:** Phase 05 validates prompt existence, non-emptiness, required sections, JSON rules, and evidence/severity/confidence guidelines structurally without making live LLM API calls.
 
 ---
 
 ## 7. Exact Next Steps for Next Agent
 
-1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
-2. Wait for or read the user's **Phase 05** specification before modifying code.
-3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (75 unit/OCR tests) remains green without spending LLM API credits.
-4. Consume `app.vision`, `app.ocr.ocr_service`, and `app.services.llm_service` when building Phase 05+ agents (System Prompts only — no RAG/embeddings/vector DBs), and update `PROJECT_PROGRESS.md` immediately after completing each task.
+1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
+2. Wait for or read the user's **Phase 06** specification before modifying code.
+3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (107 mocked/local tests) remains green without spending LLM API credits.
+4. Consume `app.prompts.load_system_prompt`, `app.vision`, `app.ocr.ocr_service`, and `app.services.llm_service` when building Phase 06+ agents (System Prompts only — no RAG/embeddings/vector DBs), and update `PROJECT_PROGRESS.md` immediately after completing each task.
