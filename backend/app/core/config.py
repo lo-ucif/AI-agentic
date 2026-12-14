@@ -1,4 +1,4 @@
-"""Application and LLM configuration loaded from environment variables."""
+"""Application, LLM, and image processing configuration loaded from environment variables."""
 
 from functools import lru_cache
 import os
@@ -48,6 +48,13 @@ def _env_int(name: str, default: int) -> int:
         raise LLMConfigurationError(f"Environment variable {name} must be a valid integer.") from exc
 
 
+def _env_list(name: str, default: str) -> list[str]:
+    """Read a comma-separated environment variable into normalized uppercase items."""
+    raw = os.getenv(name)
+    source = raw if raw is not None and raw.strip() else default
+    return [item.strip().upper() for item in source.split(",") if item.strip()]
+
+
 class Settings(BaseModel):
     """Application settings loaded from environment variables."""
 
@@ -73,6 +80,27 @@ class Settings(BaseModel):
     )
     llm_timeout: float = Field(
         default_factory=lambda: _env_float("LLM_TIMEOUT", 60.0),
+        validate_default=True,
+    )
+
+    max_image_size_mb: float = Field(
+        default_factory=lambda: _env_float("MAX_IMAGE_SIZE_MB", 10.0),
+        validate_default=True,
+    )
+    upload_dir: str = Field(
+        default_factory=lambda: _env_str("UPLOAD_DIR", "storage/uploads"),
+        validate_default=True,
+    )
+    processed_dir: str = Field(
+        default_factory=lambda: _env_str("PROCESSED_DIR", "storage/processed"),
+        validate_default=True,
+    )
+    annotated_dir: str = Field(
+        default_factory=lambda: _env_str("ANNOTATED_DIR", "storage/annotated"),
+        validate_default=True,
+    )
+    supported_image_formats: list[str] = Field(
+        default_factory=lambda: _env_list("SUPPORTED_IMAGE_FORMATS", "PNG,JPG,JPEG,WEBP"),
         validate_default=True,
     )
 
@@ -107,6 +135,53 @@ class Settings(BaseModel):
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("LLM_BASE_URL must be a valid HTTP/HTTPS URL.")
         return cleaned.rstrip("/")
+
+    @field_validator("max_image_size_mb")
+    @classmethod
+    def _validate_max_image_size(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("MAX_IMAGE_SIZE_MB must be greater than 0.")
+        return value
+
+    @field_validator("upload_dir", "processed_dir", "annotated_dir")
+    @classmethod
+    def _validate_dir_not_empty(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Storage directory path must not be empty.")
+        return cleaned
+
+    @field_validator("supported_image_formats")
+    @classmethod
+    def _validate_supported_formats(cls, value: list[str]) -> list[str]:
+        normalized = [fmt.strip().upper() for fmt in value if fmt.strip()]
+        if not normalized:
+            raise ValueError("SUPPORTED_IMAGE_FORMATS must contain at least one image format.")
+        return normalized
+
+    @property
+    def max_image_size_bytes(self) -> int:
+        """Maximum allowed upload size in bytes."""
+        return int(self.max_image_size_mb * 1024 * 1024)
+
+    def _resolve_dir(self, path_str: str) -> Path:
+        path = Path(path_str)
+        if not path.is_absolute():
+            path = BACKEND_DIR / path
+        path.mkdir(parents=True, exist_ok=True)
+        return path.resolve()
+
+    def get_upload_dir(self) -> Path:
+        """Return resolved upload storage directory, creating it if missing."""
+        return self._resolve_dir(self.upload_dir)
+
+    def get_processed_dir(self) -> Path:
+        """Return resolved processed image directory, creating it if missing."""
+        return self._resolve_dir(self.processed_dir)
+
+    def get_annotated_dir(self) -> Path:
+        """Return resolved annotated image directory, creating it if missing."""
+        return self._resolve_dir(self.annotated_dir)
 
     def get_llm_api_key(self) -> str:
         """Return the raw API key string without exposing it in repr/logs."""

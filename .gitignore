@@ -33,3 +33,8 @@ Thumbs.db
 # Future frontend dependencies & build outputs
 node_modules/
 frontend/dist/
+
+# Runtime image storage files
+backend/storage/uploads/*
+backend/storage/processed/*
+backend/storage/annotated/*

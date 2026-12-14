@@ -1,4 +1,4 @@
-"""Custom exceptions and safe error utilities for LLM integration."""
+"""Custom exceptions and safe error utilities for LLM and image processing."""
 
 import re
 
@@ -140,3 +140,68 @@ class LLMEmptyResponseError(LLMError):
             status_code=502,
             error_code="empty_response",
         )
+
+
+class ImageProcessingError(Exception):
+    """Base exception for image upload, validation, loading, and preprocessing errors."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 400,
+        error_code: str = "image_processing_error",
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.error_code = error_code
+
+
+class ImageValidationError(ImageProcessingError):
+    """Raised when an uploaded image fails general validation checks."""
+
+    def __init__(self, message: str = "Uploaded image is invalid.") -> None:
+        super().__init__(message, status_code=400, error_code="image_validation_error")
+
+
+class UnsupportedImageFormatError(ImageProcessingError):
+    """Raised when an image extension or format is not supported."""
+
+    def __init__(self, message: str = "Unsupported image format.") -> None:
+        super().__init__(message, status_code=415, error_code="unsupported_image_format")
+
+
+class ImageTooLargeError(ImageProcessingError):
+    """Raised when an uploaded image exceeds the configured maximum size."""
+
+    def __init__(self, message: str = "Uploaded image exceeds maximum allowed size.") -> None:
+        super().__init__(message, status_code=413, error_code="image_too_large")
+
+
+class CorruptedImageError(ImageProcessingError):
+    """Raised when an image file is corrupted or cannot be decoded."""
+
+    def __init__(self, message: str = "Image file is corrupted or unreadable.") -> None:
+        super().__init__(message, status_code=400, error_code="corrupted_image")
+
+
+class ImageNotFoundError(ImageProcessingError):
+    """Raised when a requested image cannot be found in storage."""
+
+    def __init__(self, message: str = "Requested image was not found.") -> None:
+        super().__init__(message, status_code=404, error_code="image_not_found")
+
+
+class ImageLoadError(ImageProcessingError):
+    """Raised when loading an image from disk fails."""
+
+    def __init__(self, message: str = "Unable to load image.") -> None:
+        super().__init__(message, status_code=422, error_code="image_load_error")
+
+
+class ImageOperationError(ImageProcessingError):
+    """Raised when a requested preprocessing or annotation operation is invalid."""
+
+    def __init__(self, message: str = "Invalid image processing operation.") -> None:
+        super().__init__(message, status_code=400, error_code="image_operation_error")
