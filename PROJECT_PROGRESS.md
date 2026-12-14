@@ -7,13 +7,32 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 07 — Specialist Agents** (Completed & Verified)
-- **Overall Completion Progress:** `7` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Remaining Specialist Agents; Phase 08+ awaiting user specification/approval).
+- **Current Phase:** **PHASE 08 — Multi-Agent Orchestration Using LangGraph** (Completed & Verified)
+- **Overall Completion Progress:** `8` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration; Phase 09+ awaiting user specification/approval).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Phase 08 — Multi-Agent Orchestration Using LangGraph (Completed — 2026-12-14)
+- **Description:** Implemented LangGraph multi-agent orchestration (`StateGraph(AnalysisState)`) coordinating `InterfacePerceptionAgent`, 5 parallel specialist agents (`VisualDesignAgent`, `UsabilityAgent`, `AccessibilityAgent`, `UXHeuristicsAgent`, `ContentArchitectureAgent`), `RecommendationAgent`, and final result aggregation with fault isolation and unified execution tracking.
+- **Implementation Details:**
+  - Created `backend/app/orchestration/state.py` (`AnalysisState`, `SPECIALIST_AGENT_NAMES`, `ALL_WORKFLOW_AGENTS`, `merge_agent_statuses` reducer, `operator.add` reducer on `errors`, `create_initial_state`).
+  - Created `backend/app/orchestration/error_handler.py` (`classify_exception`, `build_error_record`, `handle_node_exception`) sanitizing secrets and classifying 429/413/401/503/504/502/image/OCR errors.
+  - Created `backend/app/orchestration/routing.py` (`route_after_perception`, `get_successful_specialist_results`, `has_usable_specialist_results`, `route_after_specialists`, `compute_overall_status`).
+  - Created `backend/app/orchestration/nodes.py` (`build_nodes`, `perception_node`, `visual_design_node`, `usability_node`, `accessibility_node`, `ux_heuristics_node`, `content_architecture_node`, `recommendation_node`, `aggregate_results_node`) reusing Phases 03, 04, 06, and 07 directly.
+  - Created `backend/app/orchestration/graph.py` (`build_analysis_graph`, `get_compiled_graph`, `analyze_screenshot`) and re-exported from `backend/app/orchestration/__init__.py` and `backend/app/graph/__init__.py`.
+  - Created `docs/LANGGRAPH_ORCHESTRATION.md` with architecture explanation and Mermaid flowchart diagram.
+  - Created `backend/tests/test_orchestration.py`, `backend/tests/test_parallel_execution.py` (using `threading.Barrier(5)` to prove concurrent parallel branch execution), and `backend/tests/test_error_handling.py`.
+- **Files Created or Modified:**
+  - Created: `backend/app/orchestration/__init__.py`, `backend/app/orchestration/state.py`, `backend/app/orchestration/error_handler.py`, `backend/app/orchestration/routing.py`, `backend/app/orchestration/nodes.py`, `backend/app/orchestration/graph.py`, `docs/LANGGRAPH_ORCHESTRATION.md`, `backend/tests/test_orchestration.py`, `backend/tests/test_parallel_execution.py`, `backend/tests/test_error_handling.py`
+  - Modified: `backend/app/graph/__init__.py`, `README.md`, `PROJECT_PROGRESS.md`
+- **Tests Performed & Results:**
+  - `uv run pytest tests/test_orchestration.py tests/test_parallel_execution.py tests/test_error_handling.py -v`: **10 passed in 3.01s** (verified success, parallel barrier concurrency, one/multiple/all specialist failures, perception failure early stop, missing screenshot, invalid output, 429/413/401/503/504 error masking, empty findings, and partial recommendation consolidation).
+  - Example `analyze_screenshot()` execution on synthetic PNG (running real Phase 03/04 OCR + LangGraph + mocked agents): returned unified JSON with `status: "success"`, all 7 agent statuses `"success"`, `execution_time: 0.2152s`.
+
+---
 
 ### Phase 07 — Build the Remaining Specialist Agents (Completed — 2026-12-14)
 - **Description:** Implemented `BaseAgent` and all six remaining specialist UI/UX agents (`VisualDesignAgent`, `UsabilityAgent`, `AccessibilityAgent`, `UXHeuristicsAgent`, `ContentArchitectureAgent`, `RecommendationAgent`), each backed by its own System Prompt (no RAG, embeddings, or vector DBs) and returning standardized Pydantic JSON outputs.
@@ -199,14 +218,13 @@
 
 ## 3. Features Currently Being Developed
 
-- None (Phase 07 is complete; awaiting user instructions/approval for Phase 08).
+- None (Phase 08 is complete; awaiting user instructions/approval for Phase 09).
 
 ---
 
 ## 4. Pending Tasks
 
-- **Phase 08+ (Not Started — awaiting user specification):**
-  - Implement LangGraph multi-agent orchestration (`backend/app/graph/`) coordinating Perception + Specialist Agents.
+- **Phase 09+ (Not Started — awaiting user specification):**
   - Implement Playwright interaction scenarios (`backend/app/browser/`).
   - Implement accessibility/heuristic deterministic checks (`backend/app/checks/`).
   - Implement structured report generation (`backend/app/reports/`).
@@ -234,6 +252,7 @@
 15. **Prompt Storage & Security:** Prompts are stored externally as `.txt` files under `backend/app/prompts/`, loaded through `validate_agent_name()` (`^[a-z][a-z0-9_]*$`) + `.is_relative_to(prompts_dir)` to prevent path traversal, cached via `functools.lru_cache` with `clear_prompt_cache()`, and verified structurally without LLM calls via `validate_all_prompts()`.
 16. **Vision Capability Gating & JSON Mode Fallback:** `model_supports_vision()` conservatively detects multimodal support (with optional `LLM_SUPPORTS_VISION` override) so text-only models never receive base64 image payloads; agents attempt `response_format={"type": "json_object"}` and fall back to safe JSON extraction if unsupported or if Groq returns `"Failed to generate JSON"`.
 17. **Additive Phase 07 Prompt Set:** Added `*_prompt.txt` files for the six Phase 07 specialist agents alongside Phase 05's seven `.txt` prompts so all Phase 05 prompt tests remain untouched while Phase 07 naming matches its specification cleanly.
+18. **LangGraph Parallel Reducers & Isolation:** `AnalysisState` uses `operator.add` for `errors` and `merge_agent_statuses` for `agent_statuses`, enabling the 5 specialist nodes returned by `route_after_perception` to run concurrently in a single superstep without `InvalidUpdateError` conflicts. Perception failure short-circuits to `aggregate` (`status="failed"`), while partial specialist failures still run `RecommendationAgent` over surviving outputs (`status="partial_success"`).
 
 ---
 
@@ -242,13 +261,14 @@
 - **Tesseract Language Packs on Host:** `tesseract v5.5.3.20260724` is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe` with `eng` and `osd` in `tessdata/`. French (`fra.traineddata`) is NOT installed on this host yet, so local `backend/.env` uses `OCR_DEFAULT_LANGUAGE=eng` (while `backend/.env.example` documents `eng+fra`). Requesting `fra` or `eng+fra` on a machine without `fra.traineddata` returns a clear 400 `ocr_language_error` explaining how to install it.
 - **Tesseract PSM Behavior on Bordered UI Boxes:** With `OCR_DEFAULT_PSM=6` (single uniform text block), Tesseract may ignore single words enclosed inside tight high-contrast rectangular borders if treated as non-text graphics; callers can override `psm` (e.g., `3` or `11`) per extraction request via `POST /api/v1/ocr/{image_id}/extract`.
 - **Text-Only Model on Active Groq Config:** `openai/gpt-oss-20b` on Groq is text-only (`vision_supported: false`) with an 8,000 TPM free-tier quota, so Perception runs in OCR + metadata mode unless a vision-capable model is configured.
-- **Phase 08+ Scope Not Implemented:** LangGraph orchestration, Playwright scenarios, report generation, and frontend code are not implemented yet by design.
+- **Phase 09+ Scope Not Implemented:** Playwright interaction scenarios, deterministic `checks/`, report generation, unified workflow HTTP route, and React frontend are not implemented yet by design.
+- **Parallel Live LLM Quota Consideration:** On low-TPM free-tier accounts (such as Groq's 8,000 TPM limit for `openai/gpt-oss-20b`), running all 5 specialist branches concurrently in live mode may hit rate limits (`429`); failed branches are isolated cleanly into `errors` while surviving branches proceed.
 
 ---
 
 ## 7. Exact Next Steps for Next Agent
 
-1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
-2. Wait for or read the user's **Phase 08** specification before modifying code.
-3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (146 mocked/local tests) remains green without spending LLM API credits.
-4. Reuse `InterfacePerceptionAgent` and all six `BaseAgent` specialist classes in `backend/app/agents/` when building LangGraph orchestration in Phase 08+, and update `PROJECT_PROGRESS.md` immediately after completing each task.
+1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents,orchestration,graph}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
+2. Wait for or read the user's **Phase 09** specification before modifying code.
+3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (156 mocked/local tests) remains green without spending LLM API credits.
+4. Expose or extend `analyze_screenshot` (`app.orchestration`) with Playwright/reports/API/frontend in Phase 09+, and update `PROJECT_PROGRESS.md` immediately after completing each task.

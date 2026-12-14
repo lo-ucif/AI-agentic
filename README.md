@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 07 — Specialist Agents** (`BaseAgent` + 6 independent specialist UI/UX analysis agents with dedicated System Prompts, standardized Pydantic JSON outputs, and unit/integration tests).
+> **Current Status:** **Phase 08 — Multi-Agent Orchestration Using LangGraph** (`StateGraph` workflow with Perception -> 5 parallel specialist agents -> Recommendation -> Result Aggregation, error isolation, and `analyze_screenshot()`).
 
 ---
 
@@ -24,7 +24,7 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 
 ## Technologies Used
 
-### Backend (Phases 01–07)
+### Backend (Phases 01–08)
 - **Python 3.11+** (tested with Python 3.13 via `uv`)
 - **uv** — fast Python environment and dependency manager
 - **FastAPI** & **Uvicorn** — API framework and ASGI server
@@ -111,8 +111,15 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   │   ├── ux_heuristics_agent.py       # UX Heuristics Agent (Phase 07)
 │   │   │   ├── content_architecture_agent.py# Content & IA Agent (Phase 07)
 │   │   │   └── recommendation_agent.py      # Improvement Recommendation Agent (Phase 07)
+│   │   ├── orchestration/
+│   │   │   ├── __init__.py
+│   │   │   ├── state.py         # TypedDict AnalysisState + parallel reducers
+│   │   │   ├── error_handler.py # Secret-safe error classification & capture
+│   │   │   ├── routing.py       # Conditional routing & overall workflow status
+│   │   │   ├── nodes.py         # Agent node wrappers & final aggregation
+│   │   │   └── graph.py         # Compiled StateGraph + analyze_screenshot()
 │   │   ├── checks/              # Accessibility & heuristic checks (future phases)
-│   │   ├── graph/               # LangGraph workflows (future phases)
+│   │   ├── graph/               # Re-exports app.orchestration workflow APIs
 │   │   ├── browser/             # Playwright automation (future phases)
 │   │   └── reports/             # Report generation (future phases)
 │   ├── storage/                 # Runtime uploads, processed, annotated, OCR & perception JSON
@@ -130,7 +137,10 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   ├── test_ocr.py
 │   │   ├── test_prompts.py
 │   │   ├── test_perception_agent.py
-│   │   └── test_specialist_agents.py
+│   │   ├── test_specialist_agents.py
+│   │   ├── test_orchestration.py
+│   │   ├── test_parallel_execution.py
+│   │   └── test_error_handling.py
 │   ├── data/
 │   │   └── examples/            # Sample inputs for future phases
 │   ├── .env.example             # Environment variable template
@@ -139,7 +149,8 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   └── uv.lock                  # Reproducible uv lockfile
 ├── frontend/
 │   └── README.md                # Placeholder for future React + Vite + TS app
-├── docs/                        # Project documentation
+├── docs/
+│   └── LANGGRAPH_ORCHESTRATION.md # Phase 08 LangGraph architecture & Mermaid diagram
 ├── .gitignore
 ├── PROJECT_PROGRESS.md          # Single source of truth for progress & agent handoffs
 └── README.md
@@ -433,18 +444,29 @@ rec_result = RecommendationAgent().consolidate([vd_result], screenshot_context=a
 
 ---
 
+## LangGraph Multi-Agent Orchestration (Phase 08)
+
+[`backend/app/orchestration/`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/backend/app/orchestration/__init__.py) coordinates the full workflow (`START -> Perception -> 5 Parallel Specialists -> Recommendation -> Result Aggregation -> END`) using LangGraph `StateGraph`. See [`docs/LANGGRAPH_ORCHESTRATION.md`](file:///c:/Users/Ahmed%20Loucif/Desktop/ing%204/ihm/version02/docs/LANGGRAPH_ORCHESTRATION.md) for the complete architecture guide and Mermaid diagram.
+
+```powershell
+cd backend
+uv run python -c "from app.orchestration import analyze_screenshot; res = analyze_screenshot('path/to/screenshot.png'); print(res['status'])"
+```
+
+---
+
 ## Running Tests
 
-From the `backend` directory (runs all mocked LLM, image, OCR, prompt, Perception, and Specialist Agent tests without consuming LLM API credits):
+From the `backend` directory (runs all mocked LLM, image, OCR, prompt, agent, and LangGraph orchestration tests without consuming LLM API credits):
 
 ```powershell
 uv run pytest -v
 ```
 
-Run only Phase 07 specialist agent tests (mocked):
+Run only Phase 08 LangGraph orchestration tests:
 
 ```powershell
-uv run pytest tests/test_specialist_agents.py -v
+uv run pytest tests/test_orchestration.py tests/test_parallel_execution.py tests/test_error_handling.py -v
 ```
 
 To run the optional live integration tests using your configured `backend/.env`:
