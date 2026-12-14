@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 12 — Reporting System (JSON & HTML Reports)** (`backend/app/reporting/` Jinja2 & schema-validated UTF-8 reporting, unique `storage/reports/analysis_<id>/` persistence with `assets/` screenshot copies, `/api/analyses/{id}/report/{json,html}` download endpoints, and Dashboard Download/Open/Print actions).
+> **Current Status:** **Phase 13 — Complete System Testing** (Comprehensive backend pytest + coverage suite `88%`, frontend Vitest + React Testing Library suite, Playwright full-stack E2E tests across all 4 scenarios, performance/memory benchmarks, bug resolution log, and `testing/` reports).
 
 ---
 
@@ -172,7 +172,10 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   │   ├── test_browser.py
 │   │   ├── test_validation.py
 │   │   ├── test_analyses_api.py
-│   │   └── test_reporting.py
+│   │   ├── test_reporting.py
+│   │   ├── test_system_integration.py
+│   │   ├── test_performance.py
+│   │   └── test_e2e_fullstack.py
 │   ├── data/
 │   │   ├── browser_screenshots/ # Captured Playwright viewport/full-page/interaction PNGs
 │   │   └── examples/            # Sample inputs for future phases
@@ -180,8 +183,9 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   ├── pyproject.toml           # Project metadata and dependencies
 │   ├── requirements.txt         # Exported pinned dependencies
 │   └── uv.lock                  # Reproducible uv lockfile
-├── frontend/                    # Phase 11 React + Vite + TypeScript + Tailwind Dashboard
+├── frontend/                    # Phase 11–13 React + Vite + TypeScript + Tailwind Dashboard
 │   ├── src/
+│   │   ├── __tests__/           # Vitest + React Testing Library tests
 │   │   ├── components/          # layout, dashboard, upload, analysis, results, validation
 │   │   ├── pages/               # Dashboard, NewAnalysis, AnalysisDetails, History
 │   │   ├── services/            # Axios API client & analysisService
@@ -189,8 +193,13 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   │   ├── types/               # TypeScript API contracts
 │   │   └── utils/               # Validation & formatting helpers
 │   ├── .env.example
+│   ├── vitest.config.ts
 │   ├── package.json
 │   └── README.md
+├── testing/                     # Phase 13 System Test Plan, Results & Bug Report
+│   ├── test_plan.md
+│   ├── test_results.md
+│   └── bug_report.md
 ├── docs/
 │   ├── LANGGRAPH_ORCHESTRATION.md # Phase 08 LangGraph architecture & Mermaid diagram
 │   ├── BROWSER_AUTOMATION.md      # Phase 09 Playwright automation & Mermaid diagram
@@ -539,6 +548,20 @@ Run only Phase 12 JSON & HTML reporting tests:
 
 ```powershell
 uv run pytest tests/test_reporting.py -v
+```
+
+Run Phase 13 coverage, performance benchmarks, and full-stack Playwright E2E suite:
+
+```powershell
+uv run pytest --cov=app --cov-report=term-missing -v
+uv run pytest tests/test_performance.py tests/test_e2e_fullstack.py -v -s
+```
+
+Run Frontend unit & component tests (Vitest + React Testing Library):
+
+```powershell
+cd frontend
+npm test
 ```
 
 ## Running the React Dashboard (Phase 11)
