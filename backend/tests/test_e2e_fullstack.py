@@ -335,7 +335,8 @@ def test_e2e_all_four_fullstack_scenarios(fullstack_env: dict[str, Any]) -> None
                 # Verify History renders all 3 analyses
                 page.get_by_role("link", name="Analysis History").click()
                 page.wait_for_url("**/history")
-                page.locator("tbody tr").first.wait_for(state="visible", timeout=5000)
+                page.get_by_role("heading", name="Analysis History").wait_for(state="visible", timeout=5000)
+                page.get_by_text("e2e_login.png").first.wait_for(state="visible", timeout=5000)
                 assert page.locator("tbody tr").count() == 3
             finally:
                 context.close()

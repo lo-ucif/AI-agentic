@@ -1,6 +1,7 @@
 """Interface Perception Agent implementation (Phase 06)."""
 
 import base64
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -14,6 +15,7 @@ from app.core.exceptions import (
     InvalidLLMResponseError,
     LLMError,
     LLMProviderError,
+    LLMRequestTooLargeError,
     VisionNotSupportedError,
 )
 from app.prompts import load_system_prompt
@@ -28,7 +30,10 @@ from app.schemas.perception import (
     PerceptionObservation,
     PerceptionResult,
 )
+from app.services.agent_credentials import AgentCredentialConfig, AgentCredentialManager
+from app.services.context_controller import AgentContextController
 from app.services.llm_client import LLMClient
+from app.services.rate_limit_manager import RateLimitManager
 from app.vision.image_validator import FORMAT_TO_MEDIA_TYPE, normalize_format_name
 
 logger = logging.getLogger(__name__)
@@ -216,8 +221,11 @@ def build_perception_user_prompt(
     perception_input: PerceptionInput,
     *,
     vision_enabled: bool,
+    context_controller: AgentContextController | None = None,
+    token_budget: int | None = None,
+    shrink_level: int = 0,
 ) -> str:
-    """Construct structured user context from image metadata, quality, and OCR results."""
+    """Construct compact, optimized structured user context via AgentContextController."""
     orig_w = perception_input.image_dimensions.width
     orig_h = perception_input.image_dimensions.height
     ocr = perception_input.ocr
@@ -226,6 +234,7 @@ def build_perception_user_prompt(
 
     scale_x = orig_w / ocr_w if ocr_w else 1.0
     scale_y = orig_h / ocr_h if ocr_h else 1.0
+    scaled_ocr_dict = ocr.model_dump()
     scaled_elements = []
     for el in ocr.detected_elements:
         bx = el.bounding_box
@@ -241,22 +250,20 @@ def build_perception_user_prompt(
                 },
             }
         )
+    scaled_ocr_dict["detected_elements"] = scaled_elements
 
-    payload = {
-        "image_id": perception_input.image_id,
-        "vision_image_attached": vision_enabled,
-        "original_dimensions": {"width": orig_w, "height": orig_h},
-        "image_format": perception_input.image_format,
-        "color_mode": perception_input.metadata.get("color_mode"),
-        "quality_warnings": (perception_input.quality or {}).get("warnings", []),
-        "ocr_results": {
-            "language": ocr.language,
-            "source_variant": ocr.source_variant,
-            "total_detected_words": ocr.total_detected_words,
-            "full_text": ocr.full_text,
-            "detected_elements": scaled_elements,
-        },
-    }
+    controller = context_controller or AgentContextController()
+    controlled = controller.build_context(
+        "perception",
+        image_id=perception_input.image_id,
+        image_dimensions={"width": orig_w, "height": orig_h},
+        image_format=perception_input.image_format,
+        quality=perception_input.quality,
+        ocr=scaled_ocr_dict,
+        vision_enabled=vision_enabled,
+        token_budget=token_budget,
+        shrink_level=shrink_level,
+    )
 
     mode_instruction = (
         "Both the screenshot image and OCR/metadata are attached. Combine visual and OCR evidence."
@@ -273,7 +280,7 @@ def build_perception_user_prompt(
     return (
         f"{mode_instruction}\n"
         f"Ensure all bounding boxes are non-negative integers within {orig_w}x{orig_h}.\n\n"
-        f"INPUT_DATA:\n{json.dumps(payload, indent=2)}"
+        f"INPUT_DATA:\n{controlled.serialized_json}"
     )
 
 
@@ -295,13 +302,30 @@ class InterfacePerceptionAgent:
         self,
         llm_client: LLMClient | None = None,
         settings: Settings | None = None,
+        *,
+        credential: AgentCredentialConfig | None = None,
+        context_controller: AgentContextController | None = None,
+        rate_limit_manager: RateLimitManager | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         self._llm_client = llm_client
+        self._credential = credential or AgentCredentialManager(self._settings).get_agent_config(
+            self.agent_name
+        )
+        self._context_controller = context_controller or AgentContextController(
+            max_ocr_elements=self._settings.ocr_max_elements,
+            max_ocr_chars=self._settings.ocr_max_text_chars,
+        )
+        self._rate_limit_manager = rate_limit_manager
 
     def _get_llm_client(self) -> LLMClient:
         if self._llm_client is None:
-            self._llm_client = LLMClient(settings=self._settings)
+            self._llm_client = LLMClient(
+                settings=self._settings,
+                agent_name=self.agent_name,
+                credential=self._credential,
+                rate_limit_manager=self._rate_limit_manager,
+            )
         return self._llm_client
 
     def run(
@@ -312,10 +336,22 @@ class InterfacePerceptionAgent:
         use_vision: bool | None = None,
         model: str | None = None,
     ) -> PerceptionResult:
-        """Execute Interface Perception analysis and return a validated PerceptionResult."""
+        """Execute Interface Perception analysis with isolated key, budgeted context, and 413 recovery."""
         started_at = time.perf_counter()
-        target_model = (model or self._settings.llm_model).strip()
+        target_model = (model or self._credential.model or self._settings.llm_model).strip()
         logger.info("Agent execution started: agent=%s image_id=%s", self.agent_name, perception_input.image_id)
+
+        if self._rate_limit_manager is not None:
+            self._rate_limit_manager.register_agent(
+                self.agent_name,
+                model=target_model,
+                key_fingerprint=self._credential.key_fingerprint,
+                has_dedicated_key=self._credential.has_dedicated_key,
+                input_token_budget=self._credential.max_input_tokens,
+                output_token_budget=self._credential.max_output_tokens,
+                connection_status="configured" if self._credential.is_configured() else "unconfigured",
+            )
+            self._rate_limit_manager.record_agent_status(self.agent_name, status="running")
 
         try:
             system_prompt = load_system_prompt(self.agent_name)
@@ -335,53 +371,102 @@ class InterfacePerceptionAgent:
                 else (vision_capable and image_path is not None)
             )
 
-            user_prompt = build_perception_user_prompt(
-                perception_input,
-                vision_enabled=vision_enabled,
-            )
-
-            if vision_enabled and image_path is not None:
-                data_url = _encode_image_data_url(image_path, perception_input.image_format)
-                user_message: dict[str, Any] = {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": user_prompt},
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                    ],
-                }
-            else:
-                user_message = {"role": "user", "content": user_prompt}
-
-            messages: list[dict[str, Any]] = [
-                {"role": "system", "content": system_prompt},
-                user_message,
-            ]
-
             client = self._get_llm_client()
-            logger.info(
-                "LLM request started: agent=%s model=%s vision_enabled=%s",
-                self.agent_name,
-                target_model or client.default_model,
-                vision_enabled,
-            )
+            completion = None
+            last_413_exc: LLMRequestTooLargeError | None = None
 
-            try:
-                completion = client.chat_completion(
-                    messages,
-                    model=model,
-                    response_format={"type": "json_object"},
+            for shrink_level in (0, 1, 2):
+                effective_vision = vision_enabled and shrink_level == 0
+                user_prompt = build_perception_user_prompt(
+                    perception_input,
+                    vision_enabled=effective_vision,
+                    context_controller=self._context_controller,
+                    token_budget=self._credential.max_input_tokens,
+                    shrink_level=shrink_level,
                 )
-            except LLMProviderError as exc:
-                # Fallback cleanly if provider/model rejects or fails response_format json_object.
-                lowered_err = exc.message.lower()
-                if (
-                    "response_format" in lowered_err
-                    or "json_object" in lowered_err
-                    or "failed to generate json" in lowered_err
-                ):
-                    completion = client.chat_completion(messages, model=model)
+
+                if effective_vision and image_path is not None:
+                    data_url = _encode_image_data_url(image_path, perception_input.image_format)
+                    user_message: dict[str, Any] = {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": user_prompt},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    }
                 else:
+                    user_message = {"role": "user", "content": user_prompt}
+
+                messages: list[dict[str, Any]] = [
+                    {"role": "system", "content": system_prompt},
+                    user_message,
+                ]
+
+                digest = hashlib.sha256(f"{system_prompt}\n{user_prompt}".encode("utf-8")).hexdigest()
+                if self._rate_limit_manager is not None and not effective_vision:
+                    cached = self._rate_limit_manager.lookup_cache(
+                        self.agent_name, target_model or client.default_model, digest
+                    )
+                    if cached is not None:
+                        completion = cached
+                        break
+
+                logger.info(
+                    "LLM request started: agent=%s model=%s vision_enabled=%s shrink_level=%d",
+                    self.agent_name,
+                    target_model or client.default_model,
+                    effective_vision,
+                    shrink_level,
+                )
+
+                try:
+                    completion = client.chat_completion(
+                        messages,
+                        model=model,
+                        max_tokens=self._credential.max_output_tokens,
+                        response_format={"type": "json_object"},
+                    )
+                    if self._rate_limit_manager is not None and not effective_vision:
+                        self._rate_limit_manager.store_cache(
+                            self.agent_name, target_model or client.default_model, digest, completion
+                        )
+                    break
+                except LLMRequestTooLargeError as exc:
+                    last_413_exc = exc
+                    if shrink_level >= 2:
+                        raise
+                    if self._rate_limit_manager is not None:
+                        if self._llm_client is not None:
+                            self._rate_limit_manager.record_http_413(
+                                self.agent_name, self._credential.key_fingerprint, exc.message
+                            )
+                        self._rate_limit_manager.record_retry(
+                            self.agent_name, reason=f"http_413_shrink_level_{shrink_level + 1}"
+                        )
+                    logger.warning(
+                        "HTTP 413 for perception; shrinking context (shrink_level=%d)",
+                        shrink_level + 1,
+                    )
+                    continue
+                except LLMProviderError as exc:
+                    lowered_err = exc.message.lower()
+                    if (
+                        "response_format" in lowered_err
+                        or "json_object" in lowered_err
+                        or "failed to generate json" in lowered_err
+                    ):
+                        completion = client.chat_completion(
+                            messages,
+                            model=model,
+                            max_tokens=self._credential.max_output_tokens,
+                        )
+                        break
                     raise
+
+            if completion is None:
+                if last_413_exc is not None:
+                    raise last_413_exc
+                raise InvalidLLMResponseError("Perception agent received no completion.")
 
             logger.info(
                 "LLM response received: agent=%s model=%s chars=%d",
@@ -392,6 +477,15 @@ class InterfacePerceptionAgent:
 
             raw_json = _extract_json_payload(completion.content)
             elapsed_ms = int(round((time.perf_counter() - started_at) * 1000))
+
+            if self._rate_limit_manager is not None:
+                self._rate_limit_manager.record_completion_usage(
+                    self.agent_name,
+                    input_tokens=completion.input_tokens,
+                    output_tokens=completion.output_tokens,
+                    latency_ms=float(elapsed_ms),
+                )
+                self._rate_limit_manager.record_agent_status(self.agent_name, status="success")
 
             result = self._normalize_and_validate(
                 raw_json,
@@ -416,6 +510,10 @@ class InterfacePerceptionAgent:
             return result
 
         except LLMError as exc:
+            if self._rate_limit_manager is not None:
+                self._rate_limit_manager.record_agent_status(
+                    self.agent_name, status="failed", error=exc.message
+                )
             logger.warning(
                 "Agent execution failed: agent=%s image_id=%s error_code=%s",
                 self.agent_name,
@@ -424,6 +522,10 @@ class InterfacePerceptionAgent:
             )
             raise
         except Exception as exc:
+            if self._rate_limit_manager is not None:
+                self._rate_limit_manager.record_agent_status(
+                    self.agent_name, status="failed", error=str(exc)
+                )
             logger.exception(
                 "Agent execution failed unexpectedly: agent=%s image_id=%s",
                 self.agent_name,

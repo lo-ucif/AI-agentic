@@ -3,6 +3,7 @@ import type {
   AnalysisRecord,
   AnalysisStatusResponse,
   StartAnalysisResponse,
+  SystemAgentsStatusResponse,
 } from '../types/analysis'
 import { API_BASE_URL, apiClient } from './api'
 
@@ -14,6 +15,11 @@ export function resolveBackendAssetUrl(relativePath?: string | null): string | n
 
 export async function checkBackendHealth(): Promise<{ status: string; project: string; phase: string }> {
   const { data } = await apiClient.get<{ status: string; project: string; phase: string }>('/health')
+  return data
+}
+
+export async function getSystemAgentsStatus(): Promise<SystemAgentsStatusResponse> {
+  const { data } = await apiClient.get<SystemAgentsStatusResponse>('/api/system/agents-status')
   return data
 }
 

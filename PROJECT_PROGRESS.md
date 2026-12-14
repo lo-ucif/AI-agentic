@@ -7,13 +7,28 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 13 — Complete System Testing** (Completed & Verified)
-- **Overall Completion Progress:** `13` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration + Playwright Browser Interaction Simulation + Validation & Quality Assurance + React Dashboard & Analysis API Integration + JSON/HTML Reporting System + Complete System Testing & Bug Resolution).
+- **Current Phase:** **Agent Context & API Optimization** (Completed & Verified atop Phases 01–13)
+- **Overall Completion Progress:** `13` core phases + **Agent Context & API Optimization** completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration + Playwright Browser Interaction Simulation + Validation & Quality Assurance + React Dashboard & Analysis API Integration + JSON/HTML Reporting System + Complete System Testing + Per-Agent API Key Isolation, Context Controller, OCR Optimization, Rate Limit Management & Monitoring Dashboard).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Agent Context & API Optimization (Completed — 2026-12-14)
+- **Description:** Refactored the 7-agent pipeline to isolate per-agent API keys and model/token budgets, eliminate unnecessary context and OCR forwarding via a centralized `AgentContextController`, optimize OCR locally before LLM invocation, enforce independent per-key rate-limit queues with HTTP 429 exponential backoff and HTTP 413 shrink-and-retry, and expose secret-safe optimization telemetry on `GET /api/system/agents-status` and the React dashboard.
+- **Implementation Details:**
+  - **API Key Isolation (`backend/app/services/agent_credentials.py`, `backend/app/core/config.py`, `backend/.env.example`):** Added `AgentCredentialManager` & `ScopedAgentCredentialAccessor` resolving dedicated `PERCEPTION_*` .. `RECOMMENDATION_*` credentials via `SecretStr` + SHA-256 `key_fingerprint` redaction; reading another agent's credentials raises `LLMConfigurationError`.
+  - **Local OCR Optimization (`backend/app/ocr/ocr_optimizer.py`):** Implemented deterministic `optimize_ocr_result()` and `classify_ocr_element_role()` removing symbol noise, deduplicating coincident/repeated elements (keeping highest confidence), classifying UI roles (`button_or_cta`, `form_label`, `navigation`, `error_or_status`, `heading`, `body_text`), and enforcing `OCR_MAX_ELEMENTS` / `OCR_MAX_TEXT_CHARS`.
+  - **Centralized Context Controller (`backend/app/services/context_controller.py`):** Added `AgentContextController` enforcing per-agent schemas (`AgentContextSpec`), domain-scoped OCR roles, vision gating (`requires_vision_image`), deduplicated compact `upstream_agent_results` for `RecommendationAgent`, token budgets, progressive `shrink_level` (0 -> 1 -> 2), and `ContextAuditRecord` telemetry.
+  - **Independent Rate Limit & Payload Management (`backend/app/services/rate_limit_manager.py`, `backend/app/services/llm_client.py`, `backend/app/agents/base_agent.py`, `backend/app/agents/perception_agent.py`, `backend/app/orchestration/nodes.py`):** Implemented per-key `threading.Semaphore` queues, bounded HTTP 429 exponential backoff + `Retry-After` cooldowns isolated per key fingerprint, digest caching, and HTTP 413 context-shrink retries (never retrying identical oversized requests). Attached live `optimization_metrics` to `execution_metadata`.
+  - **API & React Dashboard Telemetry (`backend/app/api/routes/analyses.py`, `frontend/src/types/analysis.ts`, `frontend/src/services/analysisService.ts`, `frontend/src/components/monitoring/OptimizationMonitoringPanel.tsx`, `frontend/src/pages/Dashboard.tsx`, `frontend/src/pages/AnalysisDetails.tsx`):** Added `GET /api/system/agents-status`, the Dashboard Agent API Key Isolation & Budget Configuration table, and the 6-tab `OptimizationMonitoringPanel` (`Agent API Status`, `Token Usage`, `Rate Limits`, `Context Controller`, `OCR Optimization`, `Agent Execution`).
+- **Files Created or Modified:**
+  - Created: `backend/app/services/agent_credentials.py`, `backend/app/services/rate_limit_manager.py`, `backend/app/services/context_controller.py`, `backend/app/ocr/ocr_optimizer.py`, `backend/tests/test_optimization.py`, `frontend/src/components/monitoring/OptimizationMonitoringPanel.tsx`
+  - Modified: `backend/app/core/config.py`, `backend/.env.example`, `backend/app/services/llm_client.py`, `backend/app/agents/base_agent.py`, `backend/app/agents/perception_agent.py`, `backend/app/orchestration/nodes.py`, `backend/app/api/routes/analyses.py`, `backend/tests/test_e2e_fullstack.py`, `frontend/src/types/analysis.ts`, `frontend/src/services/analysisService.ts`, `frontend/src/pages/Dashboard.tsx`, `frontend/src/pages/AnalysisDetails.tsx`, `frontend/src/__tests__/dashboard.test.tsx`, `README.md`, `PROJECT_PROGRESS.md`
+- **Tests Performed & Results:** Verified via `tests/test_optimization.py`, full backend `uv run pytest`, `frontend` Vitest (`dashboard.test.tsx`), `tsc --noEmit`, and `vite build` (exact final run counts recorded in handoff & final response).
+
+---
 
 ### Phase 13 — Complete System Testing (Completed — 2026-12-14)
 - **Description:** Executed comprehensive backend, frontend, API integration, performance/memory, and full-stack Playwright E2E system testing, documented outcomes under `testing/`, and fixed two discovered bugs (`BUG-001` Groq `gsk_*` key regex gap and `BUG-002` Windows concurrent atomic file replacement race).
@@ -366,6 +381,7 @@
 20. **Deterministic Validation & Analysis Quality Scoring:** Phase 10 (`backend/app/validation/`) audits upstream findings deterministically after `recommendation_node` without replacing agents or adding RAG/new AI providers. Original findings remain untouched for traceability (`validated`, `needs_review`, `rejected`, `duplicate`, `uncertain`), AI confidence is treated as an uncalibrated estimate, and `overall_quality_score` (0–100) measures analysis quality rather than website usability quality.
 21. **Real-Time Backend Progress & Persistent Analysis Store:** `analysis_service.py` persists analysis runs under `backend/storage/analyses/*.json` and passes a `progress_callback` + cooperative `cancel_event` into `analyze_screenshot`, allowing the React dashboard (`/analyses/:id`) to poll authentic LangGraph execution states via `GET /api/analyses/{id}/status` without simulating completed steps.
 22. **Versioned Offline-Ready Reporting & Non-Destructive Storage:** `backend/app/reporting/` generates schema-validated UTF-8 JSON (`UIUXAnalysisReport` v1.0.0) and Jinja2 HTML reports solely from persisted/validated analysis outputs without invoking any agents. `ReportManager` copies available screenshots into `storage/reports/analysis_<id>/assets/` and appends `_v2+` directories if `allow_overwrite=False` so previous reports are never overwritten, while `/api/analyses/{id}/report/{json,html,assets/*}` serves both local relative asset paths and browser downloads cleanly.
+23. **Per-Agent API Key Isolation, Context Controller & Per-Key Rate Queues:** Each of the 7 AI agents binds exclusively to its own `AgentCredentialConfig` (`SecretStr` + SHA-256 `key_fingerprint`), runs inside `RateLimitManager` with per-fingerprint `Semaphore` queues and `cooldown_until` tracking (so 429 backoffs on one key never block independent keys), and receives strictly projected compact JSON from `AgentContextController` (never full upstream reports or raw noisy OCR), with adaptive `shrink_level` (`0` -> `1` -> `2`) on HTTP 413 responses.
 
 ---
 
@@ -379,7 +395,7 @@
 - **Cooperative Cancellation Granularity:** Clicking Cancel sets a `threading.Event` checked between LangGraph node stages; an in-flight synchronous LLM HTTP call completes or times out before the cancellation stops downstream nodes.
 - **Deterministic Validation Lexical Matching:** Cross-agent duplicate clustering, severity impact hints, and contradiction heuristics use deterministic NLP keyword/concept rules rather than semantic embeddings (no RAG/vector DBs by architectural rule), so highly paraphrased contradictions or domain-specific synonyms outside configured families may require manual review.
 - **Browser Interaction Safety Boundaries:** `interaction_simulator.py` checks visible non-destructive buttons (`max_interactions=5`), `form_tester.py` validates with dummy data without submitting externally (`allow_same_origin_submit=False` default), and `navigation_tester.py` skips off-origin crawling (`skipped_external`), so multi-step authenticated flows or JS frameworks requiring real backend mutations remain marked `unable_to_verify` or `potential_issue`.
-- **Parallel Live LLM Quota Consideration:** On low-TPM free-tier accounts (such as Groq's 8,000 TPM limit for `openai/gpt-oss-20b`), running all 5 specialist branches concurrently in live mode may hit rate limits (`429`); failed branches are isolated cleanly into `errors` while surviving branches proceed.
+- **Parallel Live LLM Quota Consideration:** On shared or low-TPM accounts, concurrent specialist calls can trigger HTTP 429s; dedicated per-agent keys (`PERCEPTION_API_KEY`..`RECOMMENDATION_API_KEY`) mitigate cross-agent contention, though free-tier organization quotas may still throttle under bursts (handled gracefully via per-key backoff and `partial_success` isolation).
 
 ---
 
@@ -387,4 +403,4 @@
 
 1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents,orchestration,graph,browser,validation,reporting,reports}/`, `backend/storage/`, `backend/data/browser_screenshots/`, `backend/tests/`, `frontend/src/`, `docs/`).
 2. Wait for or read the next user specification before modifying code.
-3. Run `Push-Location backend; uv run pytest -v; Pop-Location`, `Push-Location frontend; npm test; Pop-Location`, and `Push-Location frontend; npm run build; Pop-Location` before making changes to verify all baselines remain green.
+3. Run `Push-Location backend; uv run pytest -v; Pop-Location`, `Push-Location frontend; npm test; Pop-Location`, `Push-Location frontend; npm run lint; Pop-Location`, and `Push-Location frontend; npm run build; Pop-Location` before making changes to verify all baselines remain green.

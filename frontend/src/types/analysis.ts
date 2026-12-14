@@ -263,7 +263,116 @@ export interface WorkflowResultPayload {
     browser?: string
     validation?: string
     agents?: Record<string, string>
+    optimization_metrics?: OptimizationMetrics | null
   }
+}
+
+export interface AgentApiStatusItem {
+  agent_name: string
+  provider: string
+  model: string
+  api_key_configured: boolean
+  has_dedicated_key: boolean
+  key_group: string
+  input_token_budget: number
+  output_token_budget: number
+  connection_status: string
+}
+
+export interface SystemAgentsStatusResponse {
+  success: boolean
+  agents: AgentApiStatusItem[]
+  total_agents: number
+  dedicated_keys_count: number
+}
+
+export interface AgentTelemetryItem {
+  agent_name: string
+  model: string
+  key_group: string
+  has_dedicated_key: boolean
+  connection_status: string
+  execution_status: string
+  input_tokens: number
+  output_tokens: number
+  total_tokens: number
+  input_token_budget: number
+  output_token_budget: number
+  budget_utilization_pct: number
+  request_count: number
+  avg_execution_ms: number
+  http_429_count: number
+  http_413_count: number
+  retry_count: number
+  last_error?: string | null
+}
+
+export interface RateLimitEventItem {
+  timestamp: string
+  agent: string
+  key_group: string
+  status_code?: number | null
+  retry_after?: number | null
+  backoff_s?: number
+  attempt?: number
+  action: string
+  detail?: string
+}
+
+export interface KeyQueueStatus {
+  key_group: string
+  max_concurrent: number
+  active_requests: number
+  queue_depth: number
+  request_count: number
+  http_429_count: number
+  http_413_count: number
+  retry_count: number
+  in_cooldown: boolean
+}
+
+export interface ContextAuditItem {
+  agent_name: string
+  payload_bytes: number
+  estimated_tokens: number
+  token_budget: number
+  budget_utilization_pct: number
+  filtered_items_count: number
+  removed_duplicates: number
+  shrink_level: number
+  validation_status: string
+}
+
+export interface OcrOptimizationMetrics {
+  original_dimensions: { width: number; height: number }
+  original_word_count: number
+  original_element_count: number
+  original_text_chars: number
+  filtered_element_count: number
+  removed_duplicates: number
+  removed_noise: number
+  optimized_text_chars: number
+  processing_time_ms: number
+  detected_components?: number
+}
+
+export interface OptimizationMetrics {
+  agents: AgentTelemetryItem[]
+  token_usage: {
+    total_input_tokens: number
+    total_output_tokens: number
+    total_tokens: number
+    total_requests: number
+  }
+  rate_limits: {
+    total_http_429: number
+    total_http_413: number
+    total_retries: number
+    queues: KeyQueueStatus[]
+    events: RateLimitEventItem[]
+  }
+  context_controller: ContextAuditItem[]
+  ocr_metrics?: OcrOptimizationMetrics | null
 }
 
 export interface SummaryMetrics {

@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from app.api.routes.images import _read_upload_with_limit
 from app.core.config import Settings, get_settings
 from app.reporting import ReportManager
+from app.services.agent_credentials import AgentCredentialManager
 from app.services.analysis_service import (
     cancel_analysis,
     delete_analysis,
@@ -18,6 +19,20 @@ from app.services.analysis_service import (
 )
 
 router = APIRouter(prefix="/api", tags=["Analyses"])
+
+
+@router.get("/system/agents-status")
+def get_agents_api_status(
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Return secret-safe per-agent API key configuration, model, and budget statuses."""
+    statuses = AgentCredentialManager(settings).get_public_statuses()
+    return {
+        "success": True,
+        "agents": statuses,
+        "total_agents": len(statuses),
+        "dedicated_keys_count": sum(1 for a in statuses if a["has_dedicated_key"]),
+    }
 
 
 @router.post("/analyze")

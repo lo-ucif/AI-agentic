@@ -40,6 +40,9 @@ from app.orchestration.state import (
 )
 from app.schemas.perception import PerceptionInput, PerceptionResult
 from app.schemas.specialist_agents import SpecialistAgentInput, SpecialistAgentResult
+from app.services.agent_credentials import ALL_AI_AGENTS, AgentCredentialManager
+from app.services.context_controller import AgentContextController
+from app.services.rate_limit_manager import RateLimitManager
 from app.vision.image_loader import detect_image_format, verify_image_exists
 from app.vision.image_metadata import ImageMetadata, extract_image_metadata
 from app.vision.image_quality import analyze_image_quality
@@ -94,10 +97,31 @@ def build_nodes(
     progress_callback: Callable[[str, str], None] | None = None,
     cancel_event: Any | None = None,
 ) -> dict[str, Callable[[AnalysisState], dict[str, Any]]]:
-    """Create LangGraph node callables wired to existing Phase 06 & 07 agent instances."""
+    """Create LangGraph node callables wired to isolated credentials, Context Controller, and RateLimitManager."""
     cfg = settings or get_settings()
     secret = cfg.get_llm_api_key()
     overrides = agents or {}
+
+    cred_manager = AgentCredentialManager(cfg)
+    run_context_controller = AgentContextController(
+        max_ocr_elements=cfg.ocr_max_elements,
+        max_ocr_chars=cfg.ocr_max_text_chars,
+    )
+    run_rate_limit_manager = RateLimitManager(
+        max_concurrent_per_key=cfg.llm_max_concurrent_per_key,
+        max_retries=cfg.llm_max_retries,
+    )
+    for ai_name in ALL_AI_AGENTS:
+        ac = cred_manager.get_agent_config(ai_name)
+        run_rate_limit_manager.register_agent(
+            ai_name,
+            model=ac.model,
+            key_fingerprint=ac.key_fingerprint,
+            has_dedicated_key=ac.has_dedicated_key,
+            input_token_budget=ac.max_input_tokens,
+            output_token_budget=ac.max_output_tokens,
+            connection_status="configured" if ac.is_configured() else "unconfigured",
+        )
 
     def _notify(step: str, status: str) -> None:
         if progress_callback is not None:
@@ -111,7 +135,12 @@ def build_nodes(
             raise AnalysisCancelledError()
 
     def _get_perception_agent() -> Any:
-        return overrides.get("perception") or InterfacePerceptionAgent(settings=cfg)
+        return overrides.get("perception") or InterfacePerceptionAgent(
+            settings=cfg,
+            credential=cred_manager.get_agent_config("perception"),
+            context_controller=run_context_controller,
+            rate_limit_manager=run_rate_limit_manager,
+        )
 
     def _get_specialist_agent(name: str) -> Any:
         if name in overrides and overrides[name] is not None:
@@ -124,7 +153,12 @@ def build_nodes(
             "content_architecture": ContentArchitectureAgent,
             "recommendation": RecommendationAgent,
         }
-        return mapping[name](settings=cfg)
+        return mapping[name](
+            settings=cfg,
+            credential=cred_manager.get_agent_config(name),
+            context_controller=run_context_controller,
+            rate_limit_manager=run_rate_limit_manager,
+        )
 
     def perception_node(state: AnalysisState) -> dict[str, Any]:
         """Prepare screenshot metadata/OCR if needed and run InterfacePerceptionAgent."""
@@ -167,6 +201,7 @@ def build_nodes(
                 meta_dict = existing_meta
                 ocr_dict = existing_ocr
 
+            run_context_controller.optimize_ocr(ocr_dict)
             _notify("image_processing", "success")
             _check_cancelled()
             _notify("perception", "running")
@@ -416,6 +451,18 @@ def build_nodes(
         started_perf = state.get("started_perf")
         elapsed_s = round(time.perf_counter() - started_perf, 4) if started_perf is not None else 0.0
 
+        perc_result = state.get("perception_result")
+        rl_snapshot = run_rate_limit_manager.get_monitoring_snapshot()
+        ctx_snapshot = run_context_controller.get_monitoring_snapshot()
+        if ctx_snapshot.get("ocr_metrics") is not None:
+            ctx_snapshot["ocr_metrics"]["detected_components"] = (
+                len(perc_result.get("components") or []) if isinstance(perc_result, dict) else 0
+            )
+        for agent_row in rl_snapshot["agents"]:
+            aname = agent_row["agent_name"]
+            if aname in final_statuses:
+                agent_row["execution_status"] = final_statuses[aname]
+
         execution_metadata = {
             "workflow_id": state.get("workflow_id"),
             "mode": "screenshot_and_url" if has_url else "screenshot_only",
@@ -426,13 +473,19 @@ def build_nodes(
             "browser": final_statuses.get("browser", "skipped"),
             "validation": final_statuses.get("validation", "skipped"),
             "agents": final_statuses,
+            "optimization_metrics": {
+                "agents": rl_snapshot["agents"],
+                "token_usage": rl_snapshot["token_usage"],
+                "rate_limits": rl_snapshot["rate_limits"],
+                "context_controller": ctx_snapshot["context_records"],
+                "ocr_metrics": ctx_snapshot["ocr_metrics"],
+            },
         }
 
         specialist_results = {
             name: state.get(f"{name}_result") for name in SPECIALIST_AGENT_NAMES
         }
         rec_result = state.get("recommendation_result")
-        perc_result = state.get("perception_result")
         errors = list(state.get("errors") or [])
 
         if overall_status == "failed":

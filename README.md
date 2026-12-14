@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 13 — Complete System Testing** (Comprehensive backend pytest + coverage suite `88%`, frontend Vitest + React Testing Library suite, Playwright full-stack E2E tests across all 4 scenarios, performance/memory benchmarks, bug resolution log, and `testing/` reports).
+> **Current Status:** **Agent Context & API Optimization** (Per-agent dedicated API key isolation, centralized `AgentContextController` with strict role schemas & token budgets, local `ocr_optimizer`, per-key `RateLimitManager` with 429 exponential backoff + 413 payload shrink-and-retry, `GET /api/system/agents-status`, and React 6-tab optimization telemetry panel) built atop completed Phases 01–13.
 
 ---
 
@@ -63,9 +63,13 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   │   │   └── exceptions.py    # Custom LLM, image & OCR exceptions
 │   │   ├── services/
 │   │   │   ├── __init__.py
-│   │   │   ├── llm_client.py        # OpenAI-compatible client wrapper
+│   │   │   ├── agent_credentials.py # Per-agent isolated API keys, fingerprints & token budgets
+│   │   │   ├── analysis_service.py  # Background workflow runner & persistent analysis store
+│   │   │   ├── context_controller.py# Centralized role-scoped context projection & shrink control
+│   │   │   ├── llm_client.py        # OpenAI-compatible client wrapper (key & queue aware)
 │   │   │   ├── llm_service.py       # High-level text generation & connection check
-│   │   │   └── perception_service.py# Coordinates image, OCR & Perception Agent
+│   │   │   ├── perception_service.py# Coordinates image, OCR & Perception Agent
+│   │   │   └── rate_limit_manager.py# Per-key concurrency queues, 429 backoff & telemetry
 │   │   ├── schemas/
 │   │   │   ├── __init__.py
 │   │   │   ├── perception.py        # Pydantic models for Perception Agent I/O
@@ -82,6 +86,7 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   │   │   ├── __init__.py
 │   │   │   ├── ocr_models.py    # Pydantic OCR schemas
 │   │   │   ├── ocr_engine.py    # Tesseract detection, config & image_to_data
+│   │   │   ├── ocr_optimizer.py # Local deduplication, noise stripping & UI role classification
 │   │   │   ├── text_extractor.py# Word-level coordinate & confidence filtering
 │   │   │   ├── text_processor.py# Whitespace normalization & line grouping
 │   │   │   └── ocr_service.py   # Reusable extraction, persistence & status service
@@ -175,7 +180,8 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   │   ├── test_reporting.py
 │   │   ├── test_system_integration.py
 │   │   ├── test_performance.py
-│   │   └── test_e2e_fullstack.py
+│   │   ├── test_e2e_fullstack.py
+│   │   └── test_optimization.py
 │   ├── data/
 │   │   ├── browser_screenshots/ # Captured Playwright viewport/full-page/interaction PNGs
 │   │   └── examples/            # Sample inputs for future phases
@@ -183,10 +189,10 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   ├── pyproject.toml           # Project metadata and dependencies
 │   ├── requirements.txt         # Exported pinned dependencies
 │   └── uv.lock                  # Reproducible uv lockfile
-├── frontend/                    # Phase 11–13 React + Vite + TypeScript + Tailwind Dashboard
+├── frontend/                    # Phase 11–13 + Optimization React + Vite + TypeScript Dashboard
 │   ├── src/
 │   │   ├── __tests__/           # Vitest + React Testing Library tests
-│   │   ├── components/          # layout, dashboard, upload, analysis, results, validation
+│   │   ├── components/          # layout, dashboard, monitoring, upload, analysis, results, validation
 │   │   ├── pages/               # Dashboard, NewAnalysis, AnalysisDetails, History
 │   │   ├── services/            # Axios API client & analysisService
 │   │   ├── hooks/               # useAnalysisPolling
@@ -550,10 +556,11 @@ Run only Phase 12 JSON & HTML reporting tests:
 uv run pytest tests/test_reporting.py -v
 ```
 
-Run Phase 13 coverage, performance benchmarks, and full-stack Playwright E2E suite:
+Run Phase 13 coverage, performance benchmarks, full-stack Playwright E2E, and optimization tests:
 
 ```powershell
 uv run pytest --cov=app --cov-report=term-missing -v
+uv run pytest tests/test_optimization.py -v
 uv run pytest tests/test_performance.py tests/test_e2e_fullstack.py -v -s
 ```
 

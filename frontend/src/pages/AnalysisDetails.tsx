@@ -18,6 +18,7 @@ import { AnalysisProgressTracker } from '../components/analysis/AnalysisProgress
 import { SeverityChart } from '../components/dashboard/SeverityChart'
 import { StatCard } from '../components/dashboard/StatCard'
 import { AgentResultsSection } from '../components/results/AgentResultsSection'
+import { OptimizationMonitoringPanel } from '../components/monitoring/OptimizationMonitoringPanel'
 import { ValidationResultsPanel } from '../components/validation/ValidationResultsPanel'
 import { useAnalysisPolling } from '../hooks/useAnalysisPolling'
 import { extractApiErrorMessage } from '../services/api'
@@ -267,6 +268,10 @@ export function AnalysisDetails() {
           />
 
           <ValidationResultsPanel validation={result.validation} />
+
+          <OptimizationMonitoringPanel
+            metrics={result.execution_metadata?.optimization_metrics}
+          />
 
           {result.errors && result.errors.length > 0 && (
             <section className="bg-white rounded-xl border border-amber-200 p-5 space-y-3">

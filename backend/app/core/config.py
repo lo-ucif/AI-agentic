@@ -3,6 +3,7 @@
 from functools import lru_cache
 import os
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -89,6 +90,23 @@ class Settings(BaseModel):
             else None
         )
     )
+    llm_max_concurrent_per_key: int = Field(
+        default_factory=lambda: _env_int("LLM_MAX_CONCURRENT_PER_KEY", 2),
+        validate_default=True,
+    )
+    llm_max_retries: int = Field(
+        default_factory=lambda: _env_int("LLM_MAX_RETRIES", 2),
+        validate_default=True,
+    )
+    ocr_max_elements: int = Field(
+        default_factory=lambda: _env_int("OCR_MAX_ELEMENTS", 60),
+        validate_default=True,
+    )
+    ocr_max_text_chars: int = Field(
+        default_factory=lambda: _env_int("OCR_MAX_TEXT_CHARS", 2500),
+        validate_default=True,
+    )
+    agent_configs: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     max_image_size_mb: float = Field(
         default_factory=lambda: _env_float("MAX_IMAGE_SIZE_MB", 10.0),

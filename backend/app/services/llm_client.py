@@ -32,6 +32,13 @@ from app.core.exceptions import (
     sanitize_error_message,
 )
 
+from app.services.agent_credentials import (
+    AgentCredentialConfig,
+    AgentCredentialManager,
+    compute_key_fingerprint,
+)
+from app.services.rate_limit_manager import RateLimitManager
+
 logger = logging.getLogger(__name__)
 
 
@@ -106,23 +113,58 @@ def _looks_like_invalid_model(message: str) -> bool:
 
 
 class LLMClient:
-    """Reusable OpenAI-compatible client for all future backend agents."""
+    """Reusable OpenAI-compatible client with optional per-agent credential & queue isolation."""
 
     def __init__(
         self,
         settings: Settings | None = None,
         client: OpenAI | None = None,
+        *,
+        agent_name: str | None = None,
+        credential: AgentCredentialConfig | None = None,
+        rate_limit_manager: RateLimitManager | None = None,
     ) -> None:
         self._settings = settings or get_settings()
-        self._api_key = self._settings.get_llm_api_key()
+        self._agent_name = agent_name
+        self._rate_limit_manager = rate_limit_manager
+
+        if credential is not None:
+            self._credential: AgentCredentialConfig | None = credential
+        elif agent_name is not None:
+            self._credential = AgentCredentialManager(self._settings).get_agent_config(agent_name)
+        else:
+            self._credential = None
+
+        if self._credential is not None:
+            self._api_key = self._credential.get_api_key()
+            self._provider = self._credential.provider
+            self._base_url = self._credential.base_url
+            self._default_model = self._credential.model
+            self._default_max_tokens = self._credential.max_output_tokens
+            self._max_concurrent = self._credential.max_concurrent_requests
+            self._key_fingerprint = self._credential.key_fingerprint
+        else:
+            self._api_key = self._settings.get_llm_api_key()
+            self._provider = self._settings.llm_provider
+            self._base_url = self._settings.llm_base_url
+            self._default_model = self._settings.llm_model
+            self._default_max_tokens = self._settings.llm_max_tokens
+            self._max_concurrent = self._settings.llm_max_concurrent_per_key
+            self._key_fingerprint = compute_key_fingerprint(self._api_key)
 
         if client is not None:
             self._client = client
         else:
-            self._settings.validate_llm_config()
+            if self._credential is not None:
+                if not self._credential.is_configured():
+                    raise LLMConfigurationError(
+                        f"Missing required LLM credentials for agent '{self._credential.agent_name}'."
+                    )
+            else:
+                self._settings.validate_llm_config()
             self._client = OpenAI(
                 api_key=self._api_key,
-                base_url=self._settings.llm_base_url or None,
+                base_url=self._base_url or None,
                 timeout=self._settings.llm_timeout,
                 max_retries=0,
             )
@@ -130,12 +172,17 @@ class LLMClient:
     @property
     def provider(self) -> str:
         """Configured LLM provider identifier."""
-        return self._settings.llm_provider
+        return self._provider
 
     @property
     def default_model(self) -> str:
         """Default configured model name."""
-        return self._settings.llm_model
+        return self._default_model
+
+    @property
+    def key_fingerprint(self) -> str:
+        """Non-reversible key fingerprint for queue isolation diagnostics."""
+        return self._key_fingerprint
 
     def chat_completion(
         self,
@@ -151,19 +198,20 @@ class LLMClient:
         if not messages:
             raise LLMConfigurationError("At least one message is required for an LLM request.")
 
-        target_model = (model or self._settings.llm_model).strip()
+        target_model = (model or self._default_model).strip()
         if not target_model:
             raise LLMConfigurationError("LLM model name is not configured.")
 
         target_temperature = (
             self._settings.llm_temperature if temperature is None else temperature
         )
-        target_max_tokens = self._settings.llm_max_tokens if max_tokens is None else max_tokens
+        target_max_tokens = self._default_max_tokens if max_tokens is None else max_tokens
         target_timeout = self._settings.llm_timeout if timeout is None else timeout
 
         logger.info(
-            "Sending LLM request provider=%s model=%s messages=%d max_tokens=%d timeout=%.1fs",
-            self._settings.llm_provider or "unknown",
+            "Sending LLM request agent=%s provider=%s model=%s messages=%d max_tokens=%d timeout=%.1fs",
+            self._agent_name or "shared",
+            self._provider or "unknown",
             target_model,
             len(messages),
             target_max_tokens,
@@ -181,92 +229,103 @@ class LLMClient:
         if response_format is not None:
             create_kwargs["response_format"] = response_format
 
-        try:
-            response = self._client.chat.completions.create(**create_kwargs)
-        except (AuthenticationError, PermissionDeniedError) as exc:
-            logger.warning("LLM authentication failed for provider=%s", self._settings.llm_provider)
-            raise LLMAuthenticationError(
-                "Authentication failed with the configured LLM provider. "
-                "Please verify your API key and account permissions."
-            ) from exc
-        except RateLimitError as exc:
-            retry_after = _extract_retry_after(exc)
-            wait_hint = (
-                f" Please wait {retry_after:g} seconds before retrying or check your quota."
-                if retry_after is not None
-                else " Please wait before retrying or check your provider quota."
-            )
-            logger.warning(
-                "LLM rate limit hit provider=%s model=%s retry_after=%s",
-                self._settings.llm_provider,
-                target_model,
-                retry_after,
-            )
-            raise LLMRateLimitError(
-                f"LLM rate limit exceeded (429).{wait_hint}",
-                retry_after=retry_after,
-            ) from exc
-        except APITimeoutError as exc:
-            logger.warning(
-                "LLM request timed out provider=%s model=%s timeout=%.1fs",
-                self._settings.llm_provider,
-                target_model,
-                target_timeout,
-            )
-            raise LLMTimeoutError(
-                f"The LLM request timed out after {target_timeout:g} seconds."
-            ) from exc
-        except APIConnectionError as exc:
-            logger.warning("LLM connection failed provider=%s", self._settings.llm_provider)
-            raise LLMConnectionError(
-                "Unable to connect to the configured LLM provider. Check your network and LLM_BASE_URL."
-            ) from exc
-        except NotFoundError as exc:
-            safe_msg = sanitize_error_message(str(exc), self._api_key)
-            if _looks_like_invalid_model(safe_msg) or "model" in safe_msg.lower():
-                raise LLMInvalidModelError(
-                    f"Model '{target_model}' was not found or is unavailable on the provider."
+        def _invoke_once() -> Any:
+            try:
+                return self._client.chat.completions.create(**create_kwargs)
+            except (AuthenticationError, PermissionDeniedError) as exc:
+                logger.warning("LLM authentication failed for provider=%s", self._provider)
+                raise LLMAuthenticationError(
+                    "Authentication failed with the configured LLM provider. "
+                    "Please verify your API key and account permissions."
                 ) from exc
-            raise LLMProviderError(
-                f"Requested resource was not found on the LLM provider: {safe_msg}"
-            ) from exc
-        except BadRequestError as exc:
-            safe_msg = sanitize_error_message(str(exc), self._api_key)
-            if _looks_like_too_large(safe_msg):
-                raise LLMRequestTooLargeError(
-                    "The request is too large for the configured model or provider. "
-                    "Please reduce the input size and try again."
-                ) from exc
-            if _looks_like_invalid_model(safe_msg):
-                raise LLMInvalidModelError(
-                    f"Model '{target_model}' is invalid or unsupported by the provider."
-                ) from exc
-            raise LLMProviderError(f"LLM provider rejected the request: {safe_msg}") from exc
-        except APIStatusError as exc:
-            safe_msg = sanitize_error_message(str(exc), self._api_key)
-            status_code = getattr(exc, "status_code", 502)
-            if status_code == 413 or _looks_like_too_large(safe_msg):
-                raise LLMRequestTooLargeError(
-                    "The request exceeds the maximum allowed size (413). "
-                    "Please reduce the input size and try again."
-                ) from exc
-            if status_code == 429:
+            except RateLimitError as exc:
                 retry_after = _extract_retry_after(exc)
+                wait_hint = (
+                    f" Please wait {retry_after:g} seconds before retrying or check your quota."
+                    if retry_after is not None
+                    else " Please wait before retrying or check your provider quota."
+                )
+                logger.warning(
+                    "LLM rate limit hit provider=%s model=%s retry_after=%s",
+                    self._provider,
+                    target_model,
+                    retry_after,
+                )
                 raise LLMRateLimitError(
-                    "LLM rate limit exceeded (429). Please wait before retrying or check your quota.",
+                    f"LLM rate limit exceeded (429).{wait_hint}",
                     retry_after=retry_after,
                 ) from exc
-            if status_code in (401, 403):
-                raise LLMAuthenticationError(
-                    "Authentication failed with the configured LLM provider."
+            except APITimeoutError as exc:
+                logger.warning(
+                    "LLM request timed out provider=%s model=%s timeout=%.1fs",
+                    self._provider,
+                    target_model,
+                    target_timeout,
+                )
+                raise LLMTimeoutError(
+                    f"The LLM request timed out after {target_timeout:g} seconds."
                 ) from exc
-            if status_code == 404 or _looks_like_invalid_model(safe_msg):
-                raise LLMInvalidModelError(
-                    f"Model '{target_model}' is invalid or unavailable."
+            except APIConnectionError as exc:
+                logger.warning("LLM connection failed provider=%s", self._provider)
+                raise LLMConnectionError(
+                    "Unable to connect to the configured LLM provider. Check your network and LLM_BASE_URL."
                 ) from exc
-            raise LLMProviderError(
-                f"LLM provider returned status {status_code}: {safe_msg}"
-            ) from exc
+            except NotFoundError as exc:
+                safe_msg = sanitize_error_message(str(exc), self._api_key)
+                if _looks_like_invalid_model(safe_msg) or "model" in safe_msg.lower():
+                    raise LLMInvalidModelError(
+                        f"Model '{target_model}' was not found or is unavailable on the provider."
+                    ) from exc
+                raise LLMProviderError(
+                    f"Requested resource was not found on the LLM provider: {safe_msg}"
+                ) from exc
+            except BadRequestError as exc:
+                safe_msg = sanitize_error_message(str(exc), self._api_key)
+                if _looks_like_too_large(safe_msg):
+                    raise LLMRequestTooLargeError(
+                        "The request is too large for the configured model or provider. "
+                        "Please reduce the input size and try again."
+                    ) from exc
+                if _looks_like_invalid_model(safe_msg):
+                    raise LLMInvalidModelError(
+                        f"Model '{target_model}' is invalid or unsupported by the provider."
+                    ) from exc
+                raise LLMProviderError(f"LLM provider rejected the request: {safe_msg}") from exc
+            except APIStatusError as exc:
+                safe_msg = sanitize_error_message(str(exc), self._api_key)
+                status_code = getattr(exc, "status_code", 502)
+                if status_code == 413 or _looks_like_too_large(safe_msg):
+                    raise LLMRequestTooLargeError(
+                        "The request exceeds the maximum allowed size (413). "
+                        "Please reduce the input size and try again."
+                    ) from exc
+                if status_code == 429:
+                    retry_after = _extract_retry_after(exc)
+                    raise LLMRateLimitError(
+                        "LLM rate limit exceeded (429). Please wait before retrying or check your quota.",
+                        retry_after=retry_after,
+                    ) from exc
+                if status_code in (401, 403):
+                    raise LLMAuthenticationError(
+                        "Authentication failed with the configured LLM provider."
+                    ) from exc
+                if status_code == 404 or _looks_like_invalid_model(safe_msg):
+                    raise LLMInvalidModelError(
+                        f"Model '{target_model}' is invalid or unavailable."
+                    ) from exc
+                raise LLMProviderError(
+                    f"LLM provider returned status {status_code}: {safe_msg}"
+                ) from exc
+
+        if self._rate_limit_manager is not None:
+            response = self._rate_limit_manager.execute(
+                self._agent_name or "shared",
+                self._key_fingerprint,
+                _invoke_once,
+                max_concurrent=self._max_concurrent,
+            )
+        else:
+            response = _invoke_once()
 
         choices = getattr(response, "choices", None)
         if not choices:

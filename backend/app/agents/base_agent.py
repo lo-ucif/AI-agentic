@@ -1,5 +1,6 @@
 """Reusable BaseAgent for all Phase 07 specialist UI/UX analysis agents."""
 
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -19,6 +20,7 @@ from app.core.exceptions import (
     InvalidLLMResponseError,
     LLMError,
     LLMProviderError,
+    LLMRequestTooLargeError,
     VisionNotSupportedError,
 )
 from app.prompts import load_system_prompt
@@ -31,7 +33,10 @@ from app.schemas.specialist_agents import (
     SpecialistFinding,
     SpecialistSeverity,
 )
+from app.services.agent_credentials import AgentCredentialConfig, AgentCredentialManager
+from app.services.context_controller import AgentContextController
 from app.services.llm_client import LLMClient
+from app.services.rate_limit_manager import RateLimitManager
 
 logger = logging.getLogger(__name__)
 
@@ -79,13 +84,30 @@ class BaseAgent:
         self,
         llm_client: LLMClient | None = None,
         settings: Settings | None = None,
+        *,
+        credential: AgentCredentialConfig | None = None,
+        context_controller: AgentContextController | None = None,
+        rate_limit_manager: RateLimitManager | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         self._llm_client = llm_client
+        self._credential = credential or AgentCredentialManager(self._settings).get_agent_config(
+            self.agent_name
+        )
+        self._context_controller = context_controller or AgentContextController(
+            max_ocr_elements=self._settings.ocr_max_elements,
+            max_ocr_chars=self._settings.ocr_max_text_chars,
+        )
+        self._rate_limit_manager = rate_limit_manager
 
     def _get_llm_client(self) -> LLMClient:
         if self._llm_client is None:
-            self._llm_client = LLMClient(settings=self._settings)
+            self._llm_client = LLMClient(
+                settings=self._settings,
+                agent_name=self.agent_name,
+                credential=self._credential,
+                rate_limit_manager=self._rate_limit_manager,
+            )
         return self._llm_client
 
     def load_prompt(self) -> str:
@@ -136,23 +158,22 @@ class BaseAgent:
         agent_input: SpecialistAgentInput,
         *,
         vision_enabled: bool,
+        shrink_level: int = 0,
     ) -> str:
-        """Prepare concise, structured context payload for the LLM."""
-        payload: dict[str, Any] = {
-            "agent_target": self.agent_name,
-            "vision_image_attached": vision_enabled,
-            "image_id": agent_input.image_id,
-            "image_dimensions": agent_input.image_dimensions,
-            "image_format": agent_input.image_format,
-            "metadata": agent_input.metadata,
-            "quality_warnings": (agent_input.quality or {}).get("warnings", [])
-            if agent_input.quality
-            else None,
-            "ocr": agent_input.ocr,
-            "perception": agent_input.perception,
-            "extra_context": agent_input.extra_context,
-        }
-        compact = {k: v for k, v in payload.items() if v is not None}
+        """Prepare compact, role-filtered, token-budgeted JSON context for the LLM."""
+        controlled = self._context_controller.build_context(
+            self.agent_name,
+            image_id=agent_input.image_id,
+            image_dimensions=agent_input.image_dimensions,
+            image_format=agent_input.image_format,
+            quality=agent_input.quality,
+            ocr=agent_input.ocr,
+            perception=agent_input.perception,
+            extra_context=agent_input.extra_context,
+            vision_enabled=vision_enabled,
+            token_budget=self._credential.max_input_tokens,
+            shrink_level=shrink_level,
+        )
 
         mode_note = (
             "A screenshot image is attached alongside the structured data."
@@ -163,7 +184,7 @@ class BaseAgent:
                 "be visually verified as uncertain=true."
             )
         )
-        return f"{mode_note}\n\nINPUT_DATA:\n{json.dumps(compact, indent=2)}"
+        return f"{mode_note}\n\nINPUT_DATA:\n{controlled.serialized_json}"
 
     def run(
         self,
@@ -173,14 +194,27 @@ class BaseAgent:
         model: str | None = None,
         use_vision: bool | None = None,
     ) -> SpecialistAgentResult:
-        """Execute the specialist agent end-to-end with standardized JSON validation."""
+        """Execute the specialist agent end-to-end with isolated keys, context budgets, and 413 recovery."""
         started_at = time.perf_counter()
-        target_model = (model or self._settings.llm_model).strip()
+        target_model = (model or self._credential.model or self._settings.llm_model).strip()
         logger.info("Specialist agent execution started: agent=%s", self.agent_name)
+
+        if self._rate_limit_manager is not None:
+            self._rate_limit_manager.register_agent(
+                self.agent_name,
+                model=target_model,
+                key_fingerprint=self._credential.key_fingerprint,
+                has_dedicated_key=self._credential.has_dedicated_key,
+                input_token_budget=self._credential.max_input_tokens,
+                output_token_budget=self._credential.max_output_tokens,
+                connection_status="configured" if self._credential.is_configured() else "unconfigured",
+            )
+            self._rate_limit_manager.record_agent_status(self.agent_name, status="running")
 
         try:
             coerced_input = self._coerce_input(agent_input, image_path=image_path)
             system_prompt = self.load_prompt()
+            spec = self._context_controller.get_spec(self.agent_name)
             logger.info(
                 "System prompt loaded: agent=%s prompt=%s chars=%d",
                 self.agent_name,
@@ -199,52 +233,105 @@ class BaseAgent:
             vision_enabled = (
                 bool(use_vision)
                 if use_vision is not None
-                else (vision_capable and image_path is not None)
+                else (vision_capable and image_path is not None and spec.requires_vision_image)
             )
-
-            user_prompt = self.build_user_prompt(coerced_input, vision_enabled=vision_enabled)
-
-            if vision_enabled and image_path is not None:
-                data_url = _encode_image_data_url(image_path, coerced_input.image_format)
-                user_message: dict[str, Any] = {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": user_prompt},
-                        {"type": "image_url", "image_url": {"url": data_url}},
-                    ],
-                }
-            else:
-                user_message = {"role": "user", "content": user_prompt}
-
-            messages: list[dict[str, Any]] = [
-                {"role": "system", "content": system_prompt},
-                user_message,
-            ]
 
             client = self._get_llm_client()
-            logger.info(
-                "Specialist LLM request started: agent=%s model=%s vision_enabled=%s",
-                self.agent_name,
-                target_model or client.default_model,
-                vision_enabled,
-            )
+            completion = None
+            last_413_exc: LLMRequestTooLargeError | None = None
 
-            try:
-                completion = client.chat_completion(
-                    messages,
-                    model=model,
-                    response_format={"type": "json_object"},
+            for shrink_level in (0, 1, 2):
+                # On HTTP 413 retry, strip vision attachment first if present, and compact JSON context
+                effective_vision = vision_enabled and shrink_level == 0
+                user_prompt = self.build_user_prompt(
+                    coerced_input,
+                    vision_enabled=effective_vision,
+                    shrink_level=shrink_level,
                 )
-            except LLMProviderError as exc:
-                lowered_err = exc.message.lower()
-                if (
-                    "response_format" in lowered_err
-                    or "json_object" in lowered_err
-                    or "failed to generate json" in lowered_err
-                ):
-                    completion = client.chat_completion(messages, model=model)
+
+                if effective_vision and image_path is not None:
+                    data_url = _encode_image_data_url(image_path, coerced_input.image_format)
+                    user_message: dict[str, Any] = {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": user_prompt},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    }
                 else:
+                    user_message = {"role": "user", "content": user_prompt}
+
+                messages: list[dict[str, Any]] = [
+                    {"role": "system", "content": system_prompt},
+                    user_message,
+                ]
+
+                digest = hashlib.sha256(f"{system_prompt}\n{user_prompt}".encode("utf-8")).hexdigest()
+                if self._rate_limit_manager is not None and not effective_vision:
+                    cached = self._rate_limit_manager.lookup_cache(
+                        self.agent_name, target_model or client.default_model, digest
+                    )
+                    if cached is not None:
+                        completion = cached
+                        break
+
+                logger.info(
+                    "Specialist LLM request started: agent=%s model=%s vision_enabled=%s shrink_level=%d",
+                    self.agent_name,
+                    target_model or client.default_model,
+                    effective_vision,
+                    shrink_level,
+                )
+
+                try:
+                    completion = client.chat_completion(
+                        messages,
+                        model=model,
+                        max_tokens=self._credential.max_output_tokens,
+                        response_format={"type": "json_object"},
+                    )
+                    if self._rate_limit_manager is not None and not effective_vision:
+                        self._rate_limit_manager.store_cache(
+                            self.agent_name, target_model or client.default_model, digest, completion
+                        )
+                    break
+                except LLMRequestTooLargeError as exc:
+                    last_413_exc = exc
+                    if shrink_level >= 2:
+                        raise
+                    if self._rate_limit_manager is not None:
+                        if self._llm_client is not None:
+                            self._rate_limit_manager.record_http_413(
+                                self.agent_name, self._credential.key_fingerprint, exc.message
+                            )
+                        self._rate_limit_manager.record_retry(
+                            self.agent_name, reason=f"http_413_shrink_level_{shrink_level + 1}"
+                        )
+                    logger.warning(
+                        "HTTP 413 for agent=%s; rebuilding smaller context (shrink_level=%d)",
+                        self.agent_name,
+                        shrink_level + 1,
+                    )
+                    continue
+                except LLMProviderError as exc:
+                    lowered_err = exc.message.lower()
+                    if (
+                        "response_format" in lowered_err
+                        or "json_object" in lowered_err
+                        or "failed to generate json" in lowered_err
+                    ):
+                        completion = client.chat_completion(
+                            messages,
+                            model=model,
+                            max_tokens=self._credential.max_output_tokens,
+                        )
+                        break
                     raise
+
+            if completion is None:
+                if last_413_exc is not None:
+                    raise last_413_exc
+                raise InvalidLLMResponseError(f"Agent '{self.agent_name}' received no completion.")
 
             logger.info(
                 "Specialist LLM response received: agent=%s model=%s chars=%d",
@@ -255,6 +342,15 @@ class BaseAgent:
 
             raw_json = _extract_json_payload(completion.content)
             elapsed_s = round(time.perf_counter() - started_at, 4)
+
+            if self._rate_limit_manager is not None:
+                self._rate_limit_manager.record_completion_usage(
+                    self.agent_name,
+                    input_tokens=completion.input_tokens,
+                    output_tokens=completion.output_tokens,
+                    latency_ms=elapsed_s * 1000.0,
+                )
+                self._rate_limit_manager.record_agent_status(self.agent_name, status="success")
 
             result = self._parse_result(
                 raw_json,
@@ -275,13 +371,25 @@ class BaseAgent:
             return result
 
         except (AgentInputError, LLMError) as exc:
+            if self._rate_limit_manager is not None:
+                self._rate_limit_manager.record_agent_status(
+                    self.agent_name,
+                    status="failed",
+                    error=getattr(exc, "message", str(exc)),
+                )
             logger.warning(
                 "Specialist agent failed: agent=%s error_code=%s",
                 self.agent_name,
                 getattr(exc, "error_code", type(exc).__name__),
             )
             raise
-        except Exception:
+        except Exception as exc:
+            if self._rate_limit_manager is not None:
+                self._rate_limit_manager.record_agent_status(
+                    self.agent_name,
+                    status="failed",
+                    error=str(exc),
+                )
             logger.exception("Unexpected error in specialist agent=%s", self.agent_name)
             raise
 

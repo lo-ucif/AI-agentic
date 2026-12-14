@@ -26,6 +26,7 @@ vi.mock('../services/analysisService', async () => {
     cancelAnalysis: vi.fn(),
     deleteAnalysis: vi.fn(),
     downloadAnalysisReport: vi.fn(),
+    getSystemAgentsStatus: vi.fn(),
   }
 })
 
@@ -239,6 +240,85 @@ function buildSampleRecord(overrides?: Partial<AnalysisRecord>): AnalysisRecord 
         },
       },
       errors: [],
+      execution_metadata: {
+        workflow_id: 'wf_001',
+        status: 'completed',
+        execution_time: 2.1,
+        optimization_metrics: {
+          agents: [
+            {
+              agent_name: 'perception',
+              model: 'llama-3.3-70b-versatile',
+              key_group: 'abcd1234ef56',
+              has_dedicated_key: true,
+              connection_status: 'connected',
+              execution_status: 'success',
+              input_tokens: 420,
+              output_tokens: 180,
+              total_tokens: 600,
+              input_token_budget: 1800,
+              output_token_budget: 900,
+              budget_utilization_pct: 22.2,
+              request_count: 1,
+              avg_execution_ms: 340,
+              http_429_count: 0,
+              http_413_count: 0,
+              retry_count: 0,
+              last_error: null,
+            },
+          ],
+          token_usage: {
+            total_input_tokens: 420,
+            total_output_tokens: 180,
+            total_tokens: 600,
+            total_requests: 1,
+          },
+          rate_limits: {
+            total_http_429: 0,
+            total_http_413: 0,
+            total_retries: 0,
+            queues: [
+              {
+                key_group: 'abcd1234ef56',
+                max_concurrent: 2,
+                active_requests: 0,
+                queue_depth: 0,
+                request_count: 1,
+                http_429_count: 0,
+                http_413_count: 0,
+                retry_count: 0,
+                in_cooldown: false,
+              },
+            ],
+            events: [],
+          },
+          context_controller: [
+            {
+              agent_name: 'perception',
+              payload_bytes: 940,
+              estimated_tokens: 235,
+              token_budget: 1800,
+              budget_utilization_pct: 13.1,
+              filtered_items_count: 3,
+              removed_duplicates: 2,
+              shrink_level: 0,
+              validation_status: 'validated',
+            },
+          ],
+          ocr_metrics: {
+            original_dimensions: { width: 1280, height: 720 },
+            original_word_count: 45,
+            original_element_count: 30,
+            original_text_chars: 640,
+            filtered_element_count: 24,
+            removed_duplicates: 2,
+            removed_noise: 4,
+            optimized_text_chars: 480,
+            processing_time_ms: 4.5,
+            detected_components: 12,
+          },
+        },
+      },
     },
     error: null,
     ...overrides,
@@ -274,6 +354,24 @@ describe('Phase 13 Frontend Unit & Integration Tests', () => {
       ],
     }
     vi.mocked(analysisService.listAnalyses).mockResolvedValueOnce(mockList)
+    vi.mocked(analysisService.getSystemAgentsStatus).mockResolvedValue({
+      success: true,
+      total_agents: 7,
+      dedicated_keys_count: 7,
+      agents: [
+        {
+          agent_name: 'perception',
+          provider: 'groq',
+          model: 'llama-3.3-70b-versatile',
+          api_key_configured: true,
+          has_dedicated_key: true,
+          key_group: 'abcd1234ef56',
+          input_token_budget: 1800,
+          output_token_budget: 900,
+          connection_status: 'configured',
+        },
+      ],
+    })
 
     render(
       <MemoryRouter>
@@ -284,6 +382,8 @@ describe('Phase 13 Frontend Unit & Integration Tests', () => {
     expect(await screen.findByText('89.5/100')).toBeInTheDocument()
     expect(screen.getByText('checkout.png')).toBeInTheDocument()
     expect(screen.getByText('Total Analyses')).toBeInTheDocument()
+    expect(screen.getByText('Agent API Key Isolation & Budget Configuration')).toBeInTheDocument()
+    expect(screen.getByText(/1\/1 dedicated keys configured/i)).toBeInTheDocument()
 
     vi.mocked(analysisService.listAnalyses).mockRejectedValueOnce(new Error('Backend unreachable'))
     render(
@@ -510,5 +610,37 @@ describe('Phase 13 Frontend Unit & Integration Tests', () => {
       expect(analysisService.deleteAnalysis).toHaveBeenCalledWith('run_001')
     })
     expect(screen.queryByText('checkout.png')).not.toBeInTheDocument()
+  })
+
+  it('7. AnalysisDetails renders API Isolation & Optimization Monitoring tabs without exposing keys', async () => {
+    const user = userEvent.setup()
+    const rec = buildSampleRecord()
+    vi.mocked(analysisService.getAnalysis).mockResolvedValue(rec)
+
+    render(
+      <MemoryRouter initialEntries={['/analyses/run_001']}>
+        <Routes>
+          <Route path="/analyses/:analysisId" element={<AnalysisDetails />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('API Isolation, Context & Token Telemetry')).toBeInTheDocument()
+    expect(screen.getByText(/Dedicated Key \(abcd1234ef56\)/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /Token Usage/i }))
+    expect(screen.getByText('Input Tokens')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /Rate Limits/i }))
+    expect(screen.getByText('HTTP 429 Rate Limits')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /Context Controller/i }))
+    expect(screen.getByText('940 B')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /OCR Optimization/i }))
+    expect(screen.getByText('1280x720')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /Agent Execution/i }))
+    expect(screen.getByText(/235 est\. tokens/i)).toBeInTheDocument()
   })
 })

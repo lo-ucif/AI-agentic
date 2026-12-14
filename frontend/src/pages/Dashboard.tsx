@@ -5,18 +5,28 @@ import {
   Award,
   CheckCircle2,
   ExternalLink,
+  KeyRound,
   Layers,
   PlusCircle,
 } from 'lucide-react'
 import { SeverityChart } from '../components/dashboard/SeverityChart'
 import { StatCard } from '../components/dashboard/StatCard'
 import { extractApiErrorMessage } from '../services/api'
-import { listAnalyses, resolveBackendAssetUrl } from '../services/analysisService'
-import type { AnalysesListResponse, SeverityCounts } from '../types/analysis'
-import { formatDateTime, stepBadgeClass } from '../utils/formatters'
+import {
+  getSystemAgentsStatus,
+  listAnalyses,
+  resolveBackendAssetUrl,
+} from '../services/analysisService'
+import type {
+  AgentApiStatusItem,
+  AnalysesListResponse,
+  SeverityCounts,
+} from '../types/analysis'
+import { formatAgentLabel, formatDateTime, stepBadgeClass } from '../utils/formatters'
 
 export function Dashboard() {
   const [data, setData] = useState<AnalysesListResponse | null>(null)
+  const [agentStatuses, setAgentStatuses] = useState<AgentApiStatusItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -32,6 +42,11 @@ export function Dashboard() {
       .finally(() => {
         if (active) setLoading(false)
       })
+    getSystemAgentsStatus()
+      .then((res) => {
+        if (active) setAgentStatuses(res.agents ?? [])
+      })
+      .catch(() => {})
     return () => {
       active = false
     }
@@ -199,6 +214,61 @@ export function Dashboard() {
 
         <SeverityChart counts={aggregatedSeverity} title="Findings Across All Runs" />
       </div>
+
+      {agentStatuses.length > 0 && (
+        <section className="bg-white rounded-xl border border-slate-200 shadow-2xs p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-blue-600" aria-hidden="true" />
+              Agent API Key Isolation & Budget Configuration
+            </h2>
+            <span className="text-xs text-slate-500">
+              {agentStatuses.filter((a) => a.has_dedicated_key).length}/{agentStatuses.length}{' '}
+              dedicated keys configured
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase">
+                  <th className="py-2 pr-4">Agent</th>
+                  <th className="py-2 px-3">Provider / Model</th>
+                  <th className="py-2 px-3">Key Isolation</th>
+                  <th className="py-2 px-3">Token Budgets (In / Out)</th>
+                  <th className="py-2 pl-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {agentStatuses.map((ag) => (
+                  <tr key={ag.agent_name}>
+                    <td className="py-2 pr-4 font-semibold text-slate-900">
+                      {formatAgentLabel(ag.agent_name)}
+                    </td>
+                    <td className="py-2 px-3 font-mono text-slate-700">
+                      {ag.provider} / {ag.model}
+                    </td>
+                    <td className="py-2 px-3">
+                      {ag.has_dedicated_key ? 'Dedicated Key' : 'Shared Fallback'} ({ag.key_group})
+                    </td>
+                    <td className="py-2 px-3 tabular-nums">
+                      {ag.input_token_budget} / {ag.output_token_budget}
+                    </td>
+                    <td className="py-2 pl-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full border capitalize font-medium ${stepBadgeClass(
+                          ag.api_key_configured ? 'success' : 'failed',
+                        )}`}
+                      >
+                        {ag.connection_status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   )
 }
