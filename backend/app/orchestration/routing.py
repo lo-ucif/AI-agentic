@@ -67,12 +67,14 @@ def compute_overall_status(state: AnalysisState) -> WorkflowStatus:
 
     specialist_outcomes = [statuses.get(name) for name in SPECIALIST_AGENT_NAMES]
     successful_count = sum(1 for s in specialist_outcomes if s == "success")
+    has_browser = bool(state.get("website_url"))
+    browser_ok = (not has_browser) or statuses.get("browser") == "success"
 
-    if successful_count == 0:
+    if successful_count == 0 and not (has_browser and statuses.get("browser") == "success"):
         return "failed"
 
     rec_status = statuses.get("recommendation")
-    if successful_count == len(SPECIALIST_AGENT_NAMES) and rec_status == "success":
+    if successful_count == len(SPECIALIST_AGENT_NAMES) and rec_status == "success" and browser_ok:
         return "success"
 
     return "partial_success"

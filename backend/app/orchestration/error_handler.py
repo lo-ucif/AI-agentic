@@ -5,6 +5,7 @@ from typing import Any
 
 from app.core.exceptions import (
     AgentInputError,
+    BrowserError,
     ImageProcessingError,
     InvalidLLMResponseError,
     LLMAuthenticationError,
@@ -40,7 +41,7 @@ def classify_exception(exc: Exception) -> tuple[str, int | None]:
         return "configuration_error", 500
     if isinstance(exc, LLMError):
         return exc.error_code, exc.status_code
-    if isinstance(exc, (ImageProcessingError, OCRError, AgentInputError)):
+    if isinstance(exc, (ImageProcessingError, OCRError, AgentInputError, BrowserError)):
         return exc.error_code, exc.status_code
     return "agent_execution_error", 500
 

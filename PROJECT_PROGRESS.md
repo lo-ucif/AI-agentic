@@ -7,13 +7,39 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 08 — Multi-Agent Orchestration Using LangGraph** (Completed & Verified)
-- **Overall Completion Progress:** `8` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration; Phase 09+ awaiting user specification/approval).
+- **Current Phase:** **PHASE 09 — UI Interaction Simulation Using Playwright** (Completed & Verified)
+- **Overall Completion Progress:** `9` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration + Playwright Browser Interaction Simulation; Phase 10+ awaiting user specification/approval).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Phase 09 — UI Interaction Simulation Using Playwright (Completed — 2026-12-14)
+- **Description:** Implemented modular Python Playwright browser automation and safe UI interaction simulation under `backend/app/browser/` and integrated it into the Phase 08 LangGraph `StateGraph` to support optional live URL inspection (`Mode B: Screenshot + Website URL`) alongside existing screenshot-only evaluation (`Mode A: Screenshot Analysis Only`).
+- **Implementation Details:**
+  - Added browser settings (`browser_type`, `browser_headless`, `browser_timeout_ms`, `browser_viewport_width`, `browser_viewport_height`, `browser_screenshots_dir`) and `get_browser_screenshots_dir()` in `backend/app/core/config.py`, plus `BrowserError`, `BrowserInvalidURLError`, `BrowserNavigationError`, and `BrowserTimeoutError` in `backend/app/core/exceptions.py`.
+  - Updated `.gitignore`, `backend/.env.example`, and local `backend/.env` with `BROWSER_*` configuration and `backend/data/browser_screenshots/*` ignore rule; created `backend/data/browser_screenshots/`.
+  - Implemented `backend/app/browser/` modules:
+    - `browser_manager.py`: `BrowserConfig`, `validate_url()` (`http`/`https` only), and `BrowserManager` context manager for Chromium lifecycle and guaranteed cleanup (`is_closed`).
+    - `console_monitor.py`: `ConsoleMonitor` attaching `console`, `pageerror`, `requestfailed`, and `response >= 400` listeners, stripping query strings/fragments without storing headers, cookies, or tokens.
+    - `page_inspector.py`: `inspect_page()` collecting `page_info` and structured `elements` (`buttons`, `links`, `inputs`, `textareas`, `selects`, `forms`, `images`, `navigation`), marking passwords `sensitive: true`.
+    - `screenshot_capture.py`: `capture_screenshot()`, `capture_initial()`, `capture_full_page()`, and `capture_interaction()` storing unique PNGs under `data/browser_screenshots/`.
+    - `interaction_simulator.py`: `is_safe_interactive_label()` and `simulate_safe_interactions()` blocking destructive buttons (`delete`, `pay`, `checkout`, `logout`, etc.) and classifying outcomes (`confirmed`, `potential_issue`, `unable_to_verify`).
+    - `form_tester.py`: `test_forms()` checking labels, submit controls, empty required validity, invalid email format, and dummy input fill without real PII or external submission.
+    - `navigation_tester.py`: `test_navigation()` auditing missing/`#`/`javascript:` hrefs, internal links (`200`/`404`/redirects via `context.request.get`), and skipping external destinations safely.
+    - `__init__.py`: `run_browser_analysis()` producing the unified Phase 09 JSON structure.
+  - Integrated `browser_node` into `backend/app/orchestration/` (`state.py`, `nodes.py`, `routing.py`, `error_handler.py`, `graph.py`, `__init__.py`): `analyze_screenshot(..., website_url=None, browser_options=None)` skips browser execution in Mode A (`mode="screenshot_only"`) and passes Playwright results into `RecommendationAgent` in Mode B (`mode="screenshot_and_url"`), isolating Playwright errors so screenshot findings survive as `status="partial_success"`.
+  - Created `docs/BROWSER_AUTOMATION.md` (with Mermaid flowchart) and `backend/tests/test_browser.py` covering all 16 browser + LangGraph integration scenarios against a local `ThreadingHTTPServer`.
+- **Files Created or Modified:**
+  - Created: `backend/app/browser/browser_manager.py`, `backend/app/browser/console_monitor.py`, `backend/app/browser/page_inspector.py`, `backend/app/browser/screenshot_capture.py`, `backend/app/browser/interaction_simulator.py`, `backend/app/browser/form_tester.py`, `backend/app/browser/navigation_tester.py`, `docs/BROWSER_AUTOMATION.md`, `backend/tests/test_browser.py`, `backend/data/browser_screenshots/`
+  - Modified: `.gitignore`, `backend/.env.example`, `backend/.env` (untracked), `backend/app/core/config.py`, `backend/app/core/exceptions.py`, `backend/app/browser/__init__.py`, `backend/app/orchestration/__init__.py`, `backend/app/orchestration/error_handler.py`, `backend/app/orchestration/state.py`, `backend/app/orchestration/routing.py`, `backend/app/orchestration/nodes.py`, `backend/app/orchestration/graph.py`, `README.md`, `PROJECT_PROGRESS.md`
+- **Tests Performed & Results:**
+  - `uv run pytest tests/test_browser.py -v`: **8 passed in 7.12s** (covering browser init, navigation, page inspection, button click/safety filtering, link nav/404, dummy-data form validation, console/JS/network errors, screenshot capture, timeout, invalid URL, cleanup, LangGraph Mode A, Mode B real Chromium execution, and Playwright failure isolation).
+  - Full backend suite `uv run pytest -v` (Phases 01–09): **164 passed, 3 skipped in 13.05s** (the 3 skipped are manual `RUN_LLM_INTEGRATION=1` live-LLM checks).
+  - End-to-end sample execution of `run_browser_analysis()` against local `ThreadingHTTPServer`: returned `status="success"` with `page_info`, `elements`, `interactions`, `navigation_results`, `form_results`, and 3 captured screenshots (`initial`, `full_page`, `after_btn_1`) in `1.2601s`.
+
+---
 
 ### Phase 08 — Multi-Agent Orchestration Using LangGraph (Completed — 2026-12-14)
 - **Description:** Implemented LangGraph multi-agent orchestration (`StateGraph(AnalysisState)`) coordinating `InterfacePerceptionAgent`, 5 parallel specialist agents (`VisualDesignAgent`, `UsabilityAgent`, `AccessibilityAgent`, `UXHeuristicsAgent`, `ContentArchitectureAgent`), `RecommendationAgent`, and final result aggregation with fault isolation and unified execution tracking.
@@ -218,14 +244,13 @@
 
 ## 3. Features Currently Being Developed
 
-- None (Phase 08 is complete; awaiting user instructions/approval for Phase 09).
+- None (Phase 09 is complete; awaiting user instructions/approval for Phase 10).
 
 ---
 
 ## 4. Pending Tasks
 
-- **Phase 09+ (Not Started — awaiting user specification):**
-  - Implement Playwright interaction scenarios (`backend/app/browser/`).
+- **Phase 10+ (Not Started — awaiting user specification):**
   - Implement accessibility/heuristic deterministic checks (`backend/app/checks/`).
   - Implement structured report generation (`backend/app/reports/`).
   - Implement evaluation API endpoints (`backend/app/api/routes/`).
@@ -253,6 +278,7 @@
 16. **Vision Capability Gating & JSON Mode Fallback:** `model_supports_vision()` conservatively detects multimodal support (with optional `LLM_SUPPORTS_VISION` override) so text-only models never receive base64 image payloads; agents attempt `response_format={"type": "json_object"}` and fall back to safe JSON extraction if unsupported or if Groq returns `"Failed to generate JSON"`.
 17. **Additive Phase 07 Prompt Set:** Added `*_prompt.txt` files for the six Phase 07 specialist agents alongside Phase 05's seven `.txt` prompts so all Phase 05 prompt tests remain untouched while Phase 07 naming matches its specification cleanly.
 18. **LangGraph Parallel Reducers & Isolation:** `AnalysisState` uses `operator.add` for `errors` and `merge_agent_statuses` for `agent_statuses`, enabling the 5 specialist nodes returned by `route_after_perception` to run concurrently in a single superstep without `InvalidUpdateError` conflicts. Perception failure short-circuits to `aggregate` (`status="failed"`), while partial specialist failures still run `RecommendationAgent` over surviving outputs (`status="partial_success"`).
+19. **Optional Playwright Mode A/Mode B Integration:** `analyze_screenshot(..., website_url=None, browser_options=None)` keeps `Mode A (screenshot_only)` backward compatible by skipping `browser_node` and omitting `"browser"` from `agent_statuses` when `website_url` is unset. In `Mode B (screenshot_and_url)`, Playwright runs after the 5 parallel specialists, feeds `browser_analysis` into `RecommendationAgent`, isolates `BrowserError` failures without losing screenshot findings (`partial_success`), and enforces non-destructive interaction/form/console safety rules.
 
 ---
 
@@ -261,14 +287,15 @@
 - **Tesseract Language Packs on Host:** `tesseract v5.5.3.20260724` is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe` with `eng` and `osd` in `tessdata/`. French (`fra.traineddata`) is NOT installed on this host yet, so local `backend/.env` uses `OCR_DEFAULT_LANGUAGE=eng` (while `backend/.env.example` documents `eng+fra`). Requesting `fra` or `eng+fra` on a machine without `fra.traineddata` returns a clear 400 `ocr_language_error` explaining how to install it.
 - **Tesseract PSM Behavior on Bordered UI Boxes:** With `OCR_DEFAULT_PSM=6` (single uniform text block), Tesseract may ignore single words enclosed inside tight high-contrast rectangular borders if treated as non-text graphics; callers can override `psm` (e.g., `3` or `11`) per extraction request via `POST /api/v1/ocr/{image_id}/extract`.
 - **Text-Only Model on Active Groq Config:** `openai/gpt-oss-20b` on Groq is text-only (`vision_supported: false`) with an 8,000 TPM free-tier quota, so Perception runs in OCR + metadata mode unless a vision-capable model is configured.
-- **Phase 09+ Scope Not Implemented:** Playwright interaction scenarios, deterministic `checks/`, report generation, unified workflow HTTP route, and React frontend are not implemented yet by design.
+- **Phase 10+ Scope Not Implemented:** Deterministic `checks/`, structured report generation (`reports/`), unified workflow HTTP route, and React frontend are not implemented yet by design.
+- **Browser Interaction Safety Boundaries:** `interaction_simulator.py` checks visible non-destructive buttons (`max_interactions=5`), `form_tester.py` validates with dummy data without submitting externally (`allow_same_origin_submit=False` default), and `navigation_tester.py` skips off-origin crawling (`skipped_external`), so multi-step authenticated flows or JS frameworks requiring real backend mutations remain marked `unable_to_verify` or `potential_issue`.
 - **Parallel Live LLM Quota Consideration:** On low-TPM free-tier accounts (such as Groq's 8,000 TPM limit for `openai/gpt-oss-20b`), running all 5 specialist branches concurrently in live mode may hit rate limits (`429`); failed branches are isolated cleanly into `errors` while surviving branches proceed.
 
 ---
 
 ## 7. Exact Next Steps for Next Agent
 
-1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents,orchestration,graph}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
-2. Wait for or read the user's **Phase 09** specification before modifying code.
-3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (156 mocked/local tests) remains green without spending LLM API credits.
-4. Expose or extend `analyze_screenshot` (`app.orchestration`) with Playwright/reports/API/frontend in Phase 09+, and update `PROJECT_PROGRESS.md` immediately after completing each task.
+1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents,orchestration,graph,browser}/`, `backend/storage/`, `backend/data/browser_screenshots/`, `backend/tests/`, `frontend/`, `docs/`).
+2. Wait for or read the user's **Phase 10** specification before modifying code.
+3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (164 mocked/local tests, 3 manual integration skipped) remains green without spending LLM API credits.
+4. Implement Phase 10+ (`checks/`, `reports/`, unified API routes, or React frontend) per user approval, and update `PROJECT_PROGRESS.md` immediately after completing each task.

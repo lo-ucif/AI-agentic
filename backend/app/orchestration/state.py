@@ -44,6 +44,8 @@ class AnalysisState(TypedDict, total=False):
     completed_at: str | None
 
     screenshot_path: str
+    website_url: str | None
+    browser_options: dict[str, Any] | None
     image_id: str
     ocr_language: str | None
 
@@ -57,6 +59,7 @@ class AnalysisState(TypedDict, total=False):
     accessibility_result: dict[str, Any] | None
     ux_heuristics_result: dict[str, Any] | None
     content_architecture_result: dict[str, Any] | None
+    browser_result: dict[str, Any] | None
     recommendation_result: dict[str, Any] | None
 
     errors: Annotated[list[dict[str, Any]], operator.add]
@@ -68,6 +71,8 @@ class AnalysisState(TypedDict, total=False):
 def create_initial_state(
     screenshot_path: str,
     *,
+    website_url: str | None = None,
+    browser_options: dict[str, Any] | None = None,
     image_id: str | None = None,
     ocr_language: str | None = None,
     workflow_id: str | None = None,
@@ -77,12 +82,18 @@ def create_initial_state(
     wf_id = workflow_id or uuid4().hex
     resolved_image_id = image_id or wf_id[:12]
 
+    statuses = {name: "pending" for name in ALL_WORKFLOW_AGENTS}
+    if website_url and website_url.strip():
+        statuses["browser"] = "pending"
+
     return AnalysisState(
         workflow_id=wf_id,
         started_at=now_iso,
         started_perf=time.perf_counter(),
         completed_at=None,
         screenshot_path=screenshot_path,
+        website_url=website_url.strip() if website_url and website_url.strip() else None,
+        browser_options=browser_options,
         image_id=resolved_image_id,
         ocr_language=ocr_language,
         image_metadata=None,
@@ -94,9 +105,10 @@ def create_initial_state(
         accessibility_result=None,
         ux_heuristics_result=None,
         content_architecture_result=None,
+        browser_result=None,
         recommendation_result=None,
         errors=[],
-        agent_statuses={name: "pending" for name in ALL_WORKFLOW_AGENTS},
+        agent_statuses=statuses,
         execution_status="running",
         final_result=None,
     )

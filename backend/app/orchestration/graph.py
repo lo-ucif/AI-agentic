@@ -35,7 +35,8 @@ def build_analysis_graph(
         route_after_perception,
         [*SPECIALIST_AGENT_NAMES, "aggregate"],
     )
-    workflow.add_edge(list(SPECIALIST_AGENT_NAMES), "recommendation")
+    workflow.add_edge(list(SPECIALIST_AGENT_NAMES), "browser")
+    workflow.add_edge("browser", "recommendation")
     workflow.add_edge("recommendation", "aggregate")
     workflow.add_edge("aggregate", END)
 
@@ -51,6 +52,8 @@ def get_compiled_graph() -> CompiledStateGraph:
 def analyze_screenshot(
     screenshot_path: str | Path,
     *,
+    website_url: str | None = None,
+    browser_options: dict[str, Any] | None = None,
     image_id: str | None = None,
     ocr_language: str | None = None,
     agents: dict[str, Any] | None = None,
@@ -60,6 +63,8 @@ def analyze_screenshot(
     """Initialize workflow state, invoke compiled LangGraph, and return unified JSON result."""
     initial_state = create_initial_state(
         str(screenshot_path),
+        website_url=website_url,
+        browser_options=browser_options,
         image_id=image_id,
         ocr_language=ocr_language,
     )

@@ -13,6 +13,7 @@ from app.orchestration.graph import (
 from app.orchestration.nodes import (
     accessibility_node,
     aggregate_results_node,
+    browser_node,
     build_nodes,
     content_architecture_node,
     perception_node,

@@ -16,6 +16,7 @@ from app.agents import (
     UsabilityAgent,
     VisualDesignAgent,
 )
+from app.browser import run_browser_analysis
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AgentInputError, InvalidLLMResponseError
 from app.ocr.ocr_models import OCRExtractionResult
@@ -218,9 +219,41 @@ def build_nodes(
         _specialist_node.__name__ = f"{agent_name}_node"
         return _specialist_node
 
+    def browser_node(state: AnalysisState) -> dict[str, Any]:
+        """Run optional Playwright browser analysis when website_url is supplied (Mode B)."""
+        target_url = (state.get("website_url") or "").strip()
+        if not target_url:
+            return {"browser_result": None}
+
+        try:
+            runner = overrides.get("browser") or run_browser_analysis
+            opts = dict(state.get("browser_options") or {})
+            if callable(runner):
+                try:
+                    browser_res = runner(target_url, settings=cfg, **opts)
+                except TypeError:
+                    browser_res = runner(target_url)
+            else:
+                browser_res = runner.run(target_url)
+
+            return {
+                "browser_result": browser_res,
+                "agent_statuses": {"browser": "success"},
+            }
+        except Exception as exc:
+            logger.warning("Browser analysis failed (preserving screenshot results): url=%s", target_url)
+            return handle_node_exception(
+                "browser",
+                exc,
+                result_key="browser_result",
+                stage="browser",
+                secret=secret,
+            )
+
     def recommendation_node(state: AnalysisState) -> dict[str, Any]:
-        """Consolidate successful specialist findings using RecommendationAgent."""
-        if not has_usable_specialist_results(state):
+        """Consolidate successful specialist findings and optional browser evidence."""
+        browser_res = state.get("browser_result")
+        if not has_usable_specialist_results(state) and browser_res is None:
             return {
                 "recommendation_result": None,
                 "agent_statuses": {"recommendation": "skipped"},
@@ -234,9 +267,12 @@ def build_nodes(
             ]
 
             context_input = _build_specialist_input(state)
+            extra = dict(context_input.extra_context or {})
             if unavailable:
-                extra = dict(context_input.extra_context or {})
                 extra["unavailable_specialist_agents"] = unavailable
+            if browser_res is not None:
+                extra["browser_analysis"] = browser_res
+            if extra:
                 context_input = context_input.model_copy(update={"extra_context": extra})
 
             agent = _get_specialist_agent("recommendation")
@@ -264,8 +300,11 @@ def build_nodes(
     def aggregate_results_node(state: AnalysisState) -> dict[str, Any]:
         """Aggregate all node outputs, execution metadata, and errors into final_result."""
         raw_statuses = dict(state.get("agent_statuses") or {})
+        has_url = bool((state.get("website_url") or "").strip())
+        tracked_agents = (*ALL_WORKFLOW_AGENTS, "browser") if has_url else ALL_WORKFLOW_AGENTS
+
         final_statuses: dict[str, str] = {}
-        for agent_name in ALL_WORKFLOW_AGENTS:
+        for agent_name in tracked_agents:
             status_val = raw_statuses.get(agent_name, "pending")
             final_statuses[agent_name] = "skipped" if status_val == "pending" else status_val
 
@@ -276,10 +315,12 @@ def build_nodes(
 
         execution_metadata = {
             "workflow_id": state.get("workflow_id"),
+            "mode": "screenshot_and_url" if has_url else "screenshot_only",
             "status": "failed" if overall_status == "failed" else "completed",
             "started_at": state.get("started_at"),
             "completed_at": completed_at,
             "execution_time": max(0.0, elapsed_s),
+            "browser": final_statuses.get("browser", "skipped"),
             "agents": final_statuses,
         }
 
@@ -319,6 +360,7 @@ def build_nodes(
             "summary": summary,
             "perception": perc_result,
             "specialist_results": specialist_results,
+            "browser_analysis": state.get("browser_result"),
             "recommendations": rec_result,
             "errors": errors,
             "execution_metadata": execution_metadata,
@@ -338,6 +380,7 @@ def build_nodes(
         "accessibility": _make_specialist_node("accessibility"),
         "ux_heuristics": _make_specialist_node("ux_heuristics"),
         "content_architecture": _make_specialist_node("content_architecture"),
+        "browser": browser_node,
         "recommendation": recommendation_node,
         "aggregate": aggregate_results_node,
     }
@@ -351,5 +394,6 @@ usability_node = _DEFAULT_NODES["usability"]
 accessibility_node = _DEFAULT_NODES["accessibility"]
 ux_heuristics_node = _DEFAULT_NODES["ux_heuristics"]
 content_architecture_node = _DEFAULT_NODES["content_architecture"]
+browser_node = _DEFAULT_NODES["browser"]
 recommendation_node = _DEFAULT_NODES["recommendation"]
 aggregate_results_node = _DEFAULT_NODES["aggregate"]

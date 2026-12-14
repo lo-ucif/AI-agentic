@@ -129,6 +129,30 @@ class Settings(BaseModel):
         validate_default=True,
     )
 
+    browser_type: str = Field(
+        default_factory=lambda: _env_str("BROWSER_TYPE", "chromium").lower(),
+        validate_default=True,
+    )
+    browser_headless: bool = Field(
+        default_factory=lambda: _parse_bool(os.getenv("BROWSER_HEADLESS"), default=True)
+    )
+    browser_timeout_ms: int = Field(
+        default_factory=lambda: _env_int("BROWSER_TIMEOUT_MS", 15000),
+        validate_default=True,
+    )
+    browser_viewport_width: int = Field(
+        default_factory=lambda: _env_int("BROWSER_VIEWPORT_WIDTH", 1280),
+        validate_default=True,
+    )
+    browser_viewport_height: int = Field(
+        default_factory=lambda: _env_int("BROWSER_VIEWPORT_HEIGHT", 720),
+        validate_default=True,
+    )
+    browser_screenshots_dir: str = Field(
+        default_factory=lambda: _env_str("BROWSER_SCREENSHOTS_DIR", "data/browser_screenshots"),
+        validate_default=True,
+    )
+
     @field_validator("llm_temperature")
     @classmethod
     def _validate_temperature(cls, value: float) -> float:
@@ -168,7 +192,14 @@ class Settings(BaseModel):
             raise ValueError("MAX_IMAGE_SIZE_MB must be greater than 0.")
         return value
 
-    @field_validator("upload_dir", "processed_dir", "annotated_dir", "ocr_dir", "perception_dir")
+    @field_validator(
+        "upload_dir",
+        "processed_dir",
+        "annotated_dir",
+        "ocr_dir",
+        "perception_dir",
+        "browser_screenshots_dir",
+    )
     @classmethod
     def _validate_dir_not_empty(cls, value: str) -> str:
         cleaned = value.strip()
@@ -223,6 +254,21 @@ class Settings(BaseModel):
         """Return resolved annotated image directory, creating it if missing."""
         return self._resolve_dir(self.annotated_dir)
 
+    @field_validator("browser_type")
+    @classmethod
+    def _validate_browser_type(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if cleaned not in {"chromium", "firefox", "webkit"}:
+            raise ValueError("BROWSER_TYPE must be one of: chromium, firefox, webkit.")
+        return cleaned
+
+    @field_validator("browser_timeout_ms", "browser_viewport_width", "browser_viewport_height")
+    @classmethod
+    def _validate_browser_positive_ints(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("Browser timeout and viewport dimensions must be greater than 0.")
+        return value
+
     def get_ocr_dir(self) -> Path:
         """Return resolved OCR result directory, creating it if missing."""
         return self._resolve_dir(self.ocr_dir)
@@ -230,6 +276,10 @@ class Settings(BaseModel):
     def get_perception_dir(self) -> Path:
         """Return resolved perception agent result directory, creating it if missing."""
         return self._resolve_dir(self.perception_dir)
+
+    def get_browser_screenshots_dir(self) -> Path:
+        """Return resolved browser screenshots directory, creating it if missing."""
+        return self._resolve_dir(self.browser_screenshots_dir)
 
     def get_llm_api_key(self) -> str:
         """Return the raw API key string without exposing it in repr/logs."""

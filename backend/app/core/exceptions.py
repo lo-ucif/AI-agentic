@@ -333,3 +333,40 @@ class AgentInputError(PromptError):
         message: str = "Missing required screenshot or analysis input data.",
     ) -> None:
         super().__init__(message, status_code=400, error_code="agent_input_error")
+
+
+class BrowserError(Exception):
+    """Base exception for Playwright browser automation errors."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 500,
+        error_code: str = "browser_error",
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.error_code = error_code
+
+
+class BrowserInvalidURLError(BrowserError):
+    """Raised when a supplied URL is malformed or uses an unsupported scheme."""
+
+    def __init__(self, message: str = "Invalid website URL provided for browser analysis.") -> None:
+        super().__init__(message, status_code=400, error_code="browser_invalid_url")
+
+
+class BrowserNavigationError(BrowserError):
+    """Raised when navigating to a target URL fails."""
+
+    def __init__(self, message: str = "Failed to navigate to the target website URL.") -> None:
+        super().__init__(message, status_code=502, error_code="browser_navigation_error")
+
+
+class BrowserTimeoutError(BrowserError):
+    """Raised when Playwright navigation or interaction exceeds the configured timeout."""
+
+    def __init__(self, message: str = "Browser operation timed out.") -> None:
+        super().__init__(message, status_code=504, error_code="browser_timeout")
