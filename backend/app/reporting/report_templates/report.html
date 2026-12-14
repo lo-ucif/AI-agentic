@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+
+{% block content %}
+<header class="card">
+  <div class="finding-head">
+    <div>
+      <h1>{{ report.project_name }} — UI/UX Evaluation Report</h1>
+      <p style="color: #475569;">
+        Analysis ID: <code>{{ report.analysis_id }}</code> ·
+        Date: {{ report.analysis_date }} ·
+        Mode: {{ report.mode }}
+      </p>
+      {% if report.website_url %}
+      <p>Target URL: <a href="{{ report.website_url }}">{{ report.website_url }}</a></p>
+      {% endif %}
+    </div>
+    <span class="badge">{{ report.status }}</span>
+  </div>
+</header>
+
+<section class="card">
+  <h2>Executive Summary</h2>
+  <p class="bidi" dir="auto">{{ report.executive_summary.summary }}</p>
+  <div class="meta-grid">
+    <div class="kpi">
+      <div class="kpi-label">Analysis Quality Score</div>
+      <div class="kpi-val">
+        {% if report.executive_summary.quality_score is not none %}
+          {{ report.executive_summary.quality_score }}/100
+        {% else %}
+          N/A
+        {% endif %}
+      </div>
+      <div style="font-size: 11px; color: #64748b;">Measures analysis reliability</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Total Findings</div>
+      <div class="kpi-val">{{ report.executive_summary.total_findings }}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Critical Issues</div>
+      <div class="kpi-val">{{ report.executive_summary.severity_counts.critical }}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">High Priority Issues</div>
+      <div class="kpi-val">{{ report.executive_summary.severity_counts.high }}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Medium / Low</div>
+      <div class="kpi-val">
+        {{ report.executive_summary.severity_counts.medium }} / {{ report.executive_summary.severity_counts.low }}
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Analyzed Screenshot</h2>
+  {% if screenshot_src %}
+  <div class="screenshot-frame">
+    <img src="{{ screenshot_src }}" alt="{{ report.screenshot.filename or 'Evaluated interface screenshot' }}" />
+    <p style="margin-top: 8px; font-size: 12px; color: #475569;">
+      {{ report.screenshot.filename }}
+      {% if report.screenshot.width and report.screenshot.height %}
+        ({{ report.screenshot.width }}x{{ report.screenshot.height }} {{ report.screenshot.format or '' }})
+      {% endif %}
+    </p>
+  </div>
+  {% else %}
+  <p style="color: #64748b;">Screenshot preview file is unavailable for this report.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>UI/UX Findings ({{ report.findings | length }})</h2>
+  {% if not report.findings %}
+  <p style="color: #64748b;">No UI/UX findings were reported.</p>
+  {% else %}
+  {% for f in report.findings %}
+  <article class="finding-item">
+    <div class="finding-head">
+      <div>
+        <h3 class="bidi" dir="auto">[{{ f.finding_id }}] {{ f.issue }}</h3>
+        <p class="bidi" dir="auto" style="font-size: 12px; color: #475569;">
+          {{ f.description }} · Source: <strong>{{ f.source_agent }}</strong>
+        </p>
+      </div>
+      <div>
+        <span class="badge sev-{{ f.severity }}">{{ f.severity }}</span>
+        <span class="badge val-{{ f.validation_status }}">{{ f.validation_status }}</span>
+        <span class="badge">
+          Conf: {% if f.confidence is not none %}{{ (f.confidence * 100) | round | int }}%{% else %}N/A{% endif %}
+        </span>
+      </div>
+    </div>
+    <div class="two-col">
+      <div class="box bidi" dir="auto">
+        <strong>Evidence ({{ f.evidence_source }}):</strong><br />
+        {{ f.evidence }}
+      </div>
+      <div class="box bidi" dir="auto">
+        <strong>Recommendation:</strong><br />
+        {{ f.recommendation }}
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Specialist Agent Analysis</h2>
+  {% for agent_key, agent_label, payload in specialist_sections %}
+  <div class="finding-item">
+    <h3>{{ agent_label }}</h3>
+    {% if not payload %}
+    <p style="color: #64748b;">Agent output unavailable for this run.</p>
+    {% else %}
+    <p class="bidi" dir="auto"><strong>Summary:</strong> {{ payload.summary or 'N/A' }}</p>
+    <p style="font-size: 12px; color: #475569;">
+      Status: {{ payload.status }} · Reported findings: {{ (payload.findings or []) | length }}
+    </p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+{% if report.playwright_results %}
+<section class="card">
+  <h2>Playwright Browser Analysis</h2>
+  {% if report.playwright_results.page_info %}
+  <p>
+    <strong>Page:</strong> {{ report.playwright_results.page_info.title or 'Untitled' }}
+    ({{ report.playwright_results.page_info.url }})
+  </p>
+  {% endif %}
+  <div class="two-col">
+    <div class="box">
+      <strong>UI Interactions ({{ (report.playwright_results.interactions or []) | length }}):</strong>
+      <ul>
+        {% for item in report.playwright_results.interactions or [] %}
+        <li class="bidi" dir="auto">{{ item.element }} — {{ item.action }} ({{ item.status }}): {{ item.observation }}</li>
+        {% else %}
+        <li>None recorded.</li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div class="box">
+      <strong>Navigation Results ({{ (report.playwright_results.navigation_results or []) | length }}):</strong>
+      <ul>
+        {% for nav in report.playwright_results.navigation_results or [] %}
+        <li class="bidi" dir="auto">{{ nav.label }} — {{ nav.status }}{% if nav.http_status %} (HTTP {{ nav.http_status }}){% endif %}</li>
+        {% else %}
+        <li>None recorded.</li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div class="box">
+      <strong>Form Testing ({{ (report.playwright_results.form_results or []) | length }}):</strong>
+      <ul>
+        {% for fm in report.playwright_results.form_results or [] %}
+        <li>{{ fm.form_selector }} — {{ fm.field_count }} field(s), {{ (fm.issues or []) | length }} issue(s)</li>
+        {% else %}
+        <li>No forms detected.</li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div class="box">
+      <strong>Console & Network Errors:</strong>
+      <p>
+        Console errors: {{ (report.playwright_results.console_errors or []) | length }} ·
+        Network errors: {{ (report.playwright_results.network_errors or []) | length }}
+      </p>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Prioritized Recommendations</h2>
+  {% if not report.recommendations or not report.recommendations.findings %}
+  <p style="color: #64748b;">No consolidated recommendations available.</p>
+  {% else %}
+  {% for rec in report.recommendations.findings %}
+  <div class="finding-item">
+    <div class="finding-head">
+      <strong class="bidi" dir="auto">{{ rec.recommendation or rec.issue }}</strong>
+      <span class="badge sev-{{ rec.severity }}">{{ rec.severity }}</span>
+    </div>
+    <p class="bidi" dir="auto" style="font-size: 12px; color: #475569;">
+      Addresses: {{ rec.issue }} ({{ rec.category }})
+    </p>
+  </div>
+  {% endfor %}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Validation & Quality Assurance</h2>
+  {% if not report.validation_results %}
+  <p style="color: #64748b;">Validation audit was not executed.</p>
+  {% else %}
+  <p class="bidi" dir="auto">{{ report.validation_results.summary }}</p>
+  <div class="meta-grid" style="margin-bottom: 14px;">
+    <div class="kpi"><div class="kpi-label">Validated</div><div class="kpi-val">{{ validated_buckets.validated | length }}</div></div>
+    <div class="kpi"><div class="kpi-label">Uncertain / Review</div><div class="kpi-val">{{ validated_buckets.uncertain_or_review | length }}</div></div>
+    <div class="kpi"><div class="kpi-label">Rejected</div><div class="kpi-val">{{ validated_buckets.rejected | length }}</div></div>
+    <div class="kpi"><div class="kpi-label">Duplicates</div><div class="kpi-val">{{ validated_buckets.duplicate | length }}</div></div>
+    <div class="kpi"><div class="kpi-label">Contradictions</div><div class="kpi-val">{{ (report.validation_results.contradictions or []) | length }}</div></div>
+  </div>
+
+  {% if report.validation_results.quality_metrics %}
+  <table>
+    <thead>
+      <tr><th>Quality Metric</th><th>Score</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Evidence Completeness</td><td>{{ ((report.validation_results.quality_metrics.evidence_completeness or 0) * 100) | round | int }}%</td></tr>
+      <tr><td>Confidence Quality</td><td>{{ ((report.validation_results.quality_metrics.confidence_quality or 0) * 100) | round | int }}%</td></tr>
+      <tr><td>Finding Consistency</td><td>{{ ((report.validation_results.quality_metrics.finding_consistency or 0) * 100) | round | int }}%</td></tr>
+      <tr><td>Uniqueness Score</td><td>{{ ((report.validation_results.quality_metrics.uniqueness_score or 0) * 100) | round | int }}%</td></tr>
+      <tr><td>Recommendation Relevance</td><td>{{ ((report.validation_results.quality_metrics.recommendation_relevance or 0) * 100) | round | int }}%</td></tr>
+      <tr><td>Validation Coverage</td><td>{{ ((report.validation_results.quality_metrics.validation_coverage or 0) * 100) | round | int }}%</td></tr>
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if report.validation_results.contradictions %}
+  <h3 style="margin-top: 14px;">Recorded Contradictions</h3>
+  <ul>
+    {% for c in report.validation_results.contradictions %}
+    <li class="bidi" dir="auto"><strong>{{ c.contradiction_id }}</strong> ({{ c.contradiction_type }}): {{ c.explanation }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% endif %}
+</section>
+
+<footer>
+  Generated at {{ report.generated_at }} · Report Format Version {{ report.report_version }} · {{ report.project_name }}
+</footer>
+{% endblock %}

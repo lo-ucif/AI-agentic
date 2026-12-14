@@ -156,6 +156,14 @@ class Settings(BaseModel):
         default_factory=lambda: _env_str("ANALYSES_DIR", "storage/analyses"),
         validate_default=True,
     )
+    reports_dir: str = Field(
+        default_factory=lambda: _env_str("REPORTS_DIR", "storage/reports"),
+        validate_default=True,
+    )
+    report_version: str = Field(
+        default_factory=lambda: _env_str("REPORT_VERSION", "1.0.0"),
+        validate_default=True,
+    )
     cors_origins: str = Field(
         default_factory=lambda: _env_str(
             "CORS_ORIGINS",
@@ -227,6 +235,7 @@ class Settings(BaseModel):
         "perception_dir",
         "browser_screenshots_dir",
         "analyses_dir",
+        "reports_dir",
     )
     @classmethod
     def _validate_dir_not_empty(cls, value: str) -> str:
@@ -324,6 +333,10 @@ class Settings(BaseModel):
     def get_analyses_dir(self) -> Path:
         """Return resolved analysis runs storage directory, creating it if missing."""
         return self._resolve_dir(self.analyses_dir)
+
+    def get_reports_dir(self) -> Path:
+        """Return resolved generated reports storage directory, creating it if missing."""
+        return self._resolve_dir(self.reports_dir)
 
     def get_cors_origins(self) -> list[str]:
         """Return allowed CORS frontend origins."""

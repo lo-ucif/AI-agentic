@@ -17,6 +17,7 @@ from app.core.exceptions import (
     ImageProcessingError,
     LLMError,
     OCRError,
+    ReportGenerationError,
     ValidationPipelineError,
 )
 
@@ -133,6 +134,21 @@ async def validation_error_handler(_: Request, exc: ValidationPipelineError) -> 
 @app.exception_handler(AnalysisNotFoundError)
 async def analysis_not_found_handler(_: Request, exc: AnalysisNotFoundError) -> JSONResponse:
     """Convert AnalysisNotFoundError exceptions into 404 JSON responses."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "success": False,
+            "error": exc.error_code,
+            "detail": exc.message,
+        },
+    )
+
+
+@app.exception_handler(ReportGenerationError)
+async def report_generation_error_handler(
+    _: Request, exc: ReportGenerationError
+) -> JSONResponse:
+    """Convert ReportGenerationError exceptions into structured JSON responses."""
     return JSONResponse(
         status_code=exc.status_code,
         content={

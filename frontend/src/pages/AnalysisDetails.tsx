@@ -1,12 +1,17 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowLeft,
   Award,
   Bug,
+  Download,
   ExternalLink,
+  FileCode2,
+  FileText,
   Flame,
   Info,
+  Printer,
   RefreshCw,
 } from 'lucide-react'
 import { AnalysisProgressTracker } from '../components/analysis/AnalysisProgressTracker'
@@ -15,13 +20,20 @@ import { StatCard } from '../components/dashboard/StatCard'
 import { AgentResultsSection } from '../components/results/AgentResultsSection'
 import { ValidationResultsPanel } from '../components/validation/ValidationResultsPanel'
 import { useAnalysisPolling } from '../hooks/useAnalysisPolling'
-import { resolveBackendAssetUrl } from '../services/analysisService'
+import { extractApiErrorMessage } from '../services/api'
+import {
+  downloadAnalysisReport,
+  getHtmlReportUrl,
+  resolveBackendAssetUrl,
+} from '../services/analysisService'
 import { formatDateTime, stepBadgeClass } from '../utils/formatters'
 
 export function AnalysisDetails() {
   const { analysisId } = useParams<{ analysisId: string }>()
   const { record, liveStatus, loading, cancelling, error, refresh, handleCancel } =
     useAnalysisPolling(analysisId)
+  const [downloadingFmt, setDownloadingFmt] = useState<'json' | 'html' | null>(null)
+  const [reportError, setReportError] = useState<string | null>(null)
 
   if (loading && !record) {
     return (
@@ -51,6 +63,19 @@ export function AnalysisDetails() {
   const sevCounts = metrics?.severity_counts ?? { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
   const result = record.result
   const badgeTone = liveStatus.status === 'completed' ? 'success' : liveStatus.status
+  const reportsReady = Boolean(result) && !['queued', 'running', 'cancelling'].includes(liveStatus.status)
+
+  const handleDownload = async (format: 'json' | 'html') => {
+    try {
+      setReportError(null)
+      setDownloadingFmt(format)
+      await downloadAnalysisReport(record.analysis_id, format)
+    } catch (err) {
+      setReportError(extractApiErrorMessage(err))
+    } finally {
+      setDownloadingFmt(null)
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -88,18 +113,64 @@ export function AnalysisDetails() {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
-        </button>
+        <div className="no-print flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!reportsReady || downloadingFmt !== null}
+            onClick={() => void handleDownload('json')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+            {downloadingFmt === 'json' ? 'Downloading...' : 'Download JSON'}
+          </button>
+          <button
+            type="button"
+            disabled={!reportsReady || downloadingFmt !== null}
+            onClick={() => void handleDownload('html')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            {downloadingFmt === 'html' ? 'Downloading...' : 'Download HTML'}
+          </button>
+          {reportsReady ? (
+            <a
+              href={getHtmlReportUrl(record.analysis_id)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" /> Open HTML Report
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-400 cursor-not-allowed"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" /> Open HTML Report
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={!reportsReady}
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Printer className="h-3.5 w-3.5" aria-hidden="true" /> Print Report
+          </button>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+          </button>
+        </div>
       </div>
 
-      {error && (
+      {(error || reportError) && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          {error}
+          {reportError || error}
         </div>
       )}
 

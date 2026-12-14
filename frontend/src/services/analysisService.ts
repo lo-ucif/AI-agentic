@@ -72,3 +72,28 @@ export async function deleteAnalysis(
   }>(`/api/analyses/${encodeURIComponent(analysisId)}`)
   return data
 }
+
+export function getHtmlReportUrl(analysisId: string): string {
+  return `${API_BASE_URL}/api/analyses/${encodeURIComponent(analysisId)}/report/html`
+}
+
+export async function downloadAnalysisReport(
+  analysisId: string,
+  format: 'json' | 'html',
+): Promise<void> {
+  const response = await apiClient.get<Blob>(
+    `/api/analyses/${encodeURIComponent(analysisId)}/report/${format}`,
+    {
+      params: { download: true },
+      responseType: 'blob',
+    },
+  )
+  const blobUrl = URL.createObjectURL(response.data)
+  const anchor = document.createElement('a')
+  anchor.href = blobUrl
+  anchor.download = `report_${analysisId}.${format}`
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(blobUrl)
+}

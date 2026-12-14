@@ -7,13 +7,35 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 11 — Frontend Integration — React Dashboard** (Completed & Verified)
-- **Overall Completion Progress:** `11` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration + Playwright Browser Interaction Simulation + Validation & Quality Assurance + React Dashboard & Analysis API Integration).
+- **Current Phase:** **PHASE 12 — Reporting System — JSON and HTML Reports** (Completed & Verified)
+- **Overall Completion Progress:** `12` phases completed (Setup + LLM API + Image Processing + OCR + System Prompts + Perception Agent + Specialist Agents + LangGraph Orchestration + Playwright Browser Interaction Simulation + Validation & Quality Assurance + React Dashboard & Analysis API Integration + JSON/HTML Reporting System).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Phase 12 — Reporting System — JSON and HTML Reports (Completed — 2026-12-14)
+- **Description:** Implemented schema-validated UTF-8 JSON and Jinja2 HTML reporting under `backend/app/reporting/` reusing existing analysis and validation results without re-running agents, unique per-analysis report storage under `storage/reports/analysis_<id>/`, backend download/asset endpoints, and frontend Download/Open/Print actions in `AnalysisDetails.tsx`.
+- **Implementation Details:**
+  - Installed `jinja2==3.1.6` via `uv add jinja2` and refreshed `backend/requirements.txt` & `backend/uv.lock`.
+  - Added `REPORTS_DIR`, `REPORT_VERSION`, `get_reports_dir()`, and `ReportGenerationError` in `config.py`, `exceptions.py`, `.env.example`, and `.gitignore`.
+  - Implemented `backend/app/reporting/`:
+    - `base_reporter.py`: `UIUXAnalysisReport` Pydantic schema (`report_version="1.0.0"`), recursive `scrub_secrets()`, `normalize_analysis_to_report()`, and `BaseReporter`.
+    - `json_reporter.py`: `JSONReporter` producing validated UTF-8 JSON (`ensure_ascii=False`) supporting Arabic/Unicode text.
+    - `report_templates/base.html` & `report.html`: Responsive, print-ready (`@media print`), RTL/Unicode-safe (`dir="auto"`, `unicode-bidi: plaintext`) templates covering Header, Executive Summary, Screenshot, Findings, Specialist Agent sections, conditional Playwright Results (only when executed), Recommendations, Validation summary & metrics, and Footer.
+    - `html_reporter.py`: `HTMLReporter` rendering via Jinja2 `autoescape=True`.
+    - `report_manager.py`: `ReportManager` storing `report.json`, `report.html`, and copied `assets/screenshot.<ext>` in unique `analysis_<id>/` directories (allocating `_v2`, `_v3` suffixes when `allow_overwrite=False` so prior reports are never overwritten) and re-exported in `app/reports/__init__.py`.
+  - Added `GET /api/analyses/{analysis_id}/report/json`, `GET /api/analyses/{analysis_id}/report/html`, and `GET /api/analyses/{analysis_id}/report/assets/{filename}` in `backend/app/api/routes/analyses.py`, plus `ReportGenerationError` handler in `main.py`.
+  - Added **Download JSON**, **Download HTML**, **Open HTML Report**, and **Print Report** actions + `@media print` styling to `AnalysisDetails.tsx`, `analysisService.ts`, and `index.css`.
+  - Created `backend/tests/test_reporting.py` testing all 9 Phase 12 scenarios.
+- **Files Created or Modified:**
+  - Created: `backend/app/reporting/__init__.py`, `backend/app/reporting/base_reporter.py`, `backend/app/reporting/json_reporter.py`, `backend/app/reporting/html_reporter.py`, `backend/app/reporting/report_manager.py`, `backend/app/reporting/report_templates/base.html`, `backend/app/reporting/report_templates/report.html`, `backend/tests/test_reporting.py`
+  - Modified: `.gitignore`, `backend/.env.example`, `backend/pyproject.toml`, `backend/requirements.txt`, `backend/uv.lock`, `backend/app/core/config.py`, `backend/app/core/exceptions.py`, `backend/app/reports/__init__.py`, `backend/app/api/routes/analyses.py`, `backend/app/main.py`, `frontend/src/index.css`, `frontend/src/services/analysisService.ts`, `frontend/src/pages/AnalysisDetails.tsx`, `README.md`, `PROJECT_PROGRESS.md`
+- **Tests Performed & Results:**
+  - `uv run pytest tests/test_reporting.py -v`: **6 passed in 4.22s** (valid JSON schema & secret scrubbing, HTML sections & conditional Playwright block, partial agent results, Arabic UTF-8 support, missing screenshots, invalid JSON/schema rejections, non-overwriting `_v2` storage, and `/report/{json,html,assets}` endpoints verifying zero agent re-runs).
+
+---
 
 ### Phase 11 — Frontend Integration — React Dashboard (Completed — 2026-12-14)
 - **Description:** Built the React + Vite + TypeScript + Tailwind CSS dashboard (`frontend/`) and connected it to persistent LangGraph analysis endpoints (`POST /api/analyze`, `GET /api/analyses`, `GET /api/analyses/{id}`, `GET /api/analyses/{id}/status`, `POST /api/analyses/{id}/cancel`, `DELETE /api/analyses/{id}`) with real-time 10-step backend progress updates.
@@ -289,7 +311,7 @@
 
 ## 3. Features Currently Being Developed
 
-- None (Phase 11 is complete; awaiting user instructions for Phase 12 / further enhancements).
+- None (Phase 12 is complete; awaiting user instructions for any future enhancements).
 
 ---
 
@@ -297,7 +319,7 @@
 
 - **Future Phases (Not Started — awaiting user specification):**
   - Implement accessibility/heuristic deterministic checks (`backend/app/checks/`).
-  - Implement structured report exports (`backend/app/reports/` — e.g., PDF/HTML/Markdown export).
+  - Add optional PDF export if needed beyond browser Print-to-PDF (`@media print`).
 
 ---
 
@@ -324,6 +346,7 @@
 19. **Optional Playwright Mode A/Mode B Integration:** `analyze_screenshot(..., website_url=None, browser_options=None)` keeps `Mode A (screenshot_only)` backward compatible by skipping `browser_node` and omitting `"browser"` from `agent_statuses` when `website_url` is unset. In `Mode B (screenshot_and_url)`, Playwright runs after the 5 parallel specialists, feeds `browser_analysis` into `RecommendationAgent`, isolates `BrowserError` failures without losing screenshot findings (`partial_success`), and enforces non-destructive interaction/form/console safety rules.
 20. **Deterministic Validation & Analysis Quality Scoring:** Phase 10 (`backend/app/validation/`) audits upstream findings deterministically after `recommendation_node` without replacing agents or adding RAG/new AI providers. Original findings remain untouched for traceability (`validated`, `needs_review`, `rejected`, `duplicate`, `uncertain`), AI confidence is treated as an uncalibrated estimate, and `overall_quality_score` (0–100) measures analysis quality rather than website usability quality.
 21. **Real-Time Backend Progress & Persistent Analysis Store:** `analysis_service.py` persists analysis runs under `backend/storage/analyses/*.json` and passes a `progress_callback` + cooperative `cancel_event` into `analyze_screenshot`, allowing the React dashboard (`/analyses/:id`) to poll authentic LangGraph execution states via `GET /api/analyses/{id}/status` without simulating completed steps.
+22. **Versioned Offline-Ready Reporting & Non-Destructive Storage:** `backend/app/reporting/` generates schema-validated UTF-8 JSON (`UIUXAnalysisReport` v1.0.0) and Jinja2 HTML reports solely from persisted/validated analysis outputs without invoking any agents. `ReportManager` copies available screenshots into `storage/reports/analysis_<id>/assets/` and appends `_v2+` directories if `allow_overwrite=False` so previous reports are never overwritten, while `/api/analyses/{id}/report/{json,html,assets/*}` serves both local relative asset paths and browser downloads cleanly.
 
 ---
 
@@ -332,7 +355,8 @@
 - **Tesseract Language Packs on Host:** `tesseract v5.5.3.20260724` is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe` with `eng` and `osd` in `tessdata/`. French (`fra.traineddata`) is NOT installed on this host yet, so local `backend/.env` uses `OCR_DEFAULT_LANGUAGE=eng` (while `backend/.env.example` documents `eng+fra`). Requesting `fra` or `eng+fra` on a machine without `fra.traineddata` returns a clear 400 `ocr_language_error` explaining how to install it.
 - **Tesseract PSM Behavior on Bordered UI Boxes:** With `OCR_DEFAULT_PSM=6` (single uniform text block), Tesseract may ignore single words enclosed inside tight high-contrast rectangular borders if treated as non-text graphics; callers can override `psm` (e.g., `3` or `11`) per extraction request via `POST /api/v1/ocr/{image_id}/extract`.
 - **Text-Only Model on Active Groq Config:** `openai/gpt-oss-20b` on Groq is text-only (`vision_supported: false`) with an 8,000 TPM free-tier quota, so Perception runs in OCR + metadata mode unless a vision-capable model is configured.
-- **Future Scope Not Implemented:** Deterministic rule checks (`backend/app/checks/`) and structured file report export (`backend/app/reports/`) are not implemented yet by design.
+- **Future Scope Not Implemented:** Deterministic rule checks (`backend/app/checks/`) and server-side binary PDF rendering (browser Print-to-PDF is supported natively via `@media print`) are not implemented yet by design.
+- **Standalone Downloaded HTML Screenshot Path:** Saved HTML reports reference `assets/screenshot.<ext>` cleanly next to `report.html` (and inside `/api/analyses/{id}/report/html`), whereas downloading only the single `.html` file without its `assets/` sibling folder relies on browser print/online server access for the image asset.
 - **Cooperative Cancellation Granularity:** Clicking Cancel sets a `threading.Event` checked between LangGraph node stages; an in-flight synchronous LLM HTTP call completes or times out before the cancellation stops downstream nodes.
 - **Deterministic Validation Lexical Matching:** Cross-agent duplicate clustering, severity impact hints, and contradiction heuristics use deterministic NLP keyword/concept rules rather than semantic embeddings (no RAG/vector DBs by architectural rule), so highly paraphrased contradictions or domain-specific synonyms outside configured families may require manual review.
 - **Browser Interaction Safety Boundaries:** `interaction_simulator.py` checks visible non-destructive buttons (`max_interactions=5`), `form_tester.py` validates with dummy data without submitting externally (`allow_same_origin_submit=False` default), and `navigation_tester.py` skips off-origin crawling (`skipped_external`), so multi-step authenticated flows or JS frameworks requiring real backend mutations remain marked `unable_to_verify` or `potential_issue`.
@@ -342,6 +366,6 @@
 
 ## 7. Exact Next Steps for Next Agent
 
-1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents,orchestration,graph,browser,validation}/`, `backend/storage/`, `backend/data/browser_screenshots/`, `backend/tests/`, `frontend/src/`, `docs/`).
-2. Wait for or read the user's **Phase 12+** specification before modifying code.
+1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr,prompts,schemas,agents,orchestration,graph,browser,validation,reporting,reports}/`, `backend/storage/`, `backend/data/browser_screenshots/`, `backend/tests/`, `frontend/src/`, `docs/`).
+2. Wait for or read the next user specification before modifying code.
 3. Run `Push-Location backend; uv run pytest -v; Pop-Location` and `Push-Location frontend; npm run build; Pop-Location` before making changes to verify both backend and frontend baselines remain green.

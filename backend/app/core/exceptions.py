@@ -2,7 +2,9 @@
 
 import re
 
-_SECRET_PATTERN = re.compile(r"\b(?:sk|gsk|pk)-[A-Za-z0-9_-]{8,}\b")
+_SECRET_PATTERN = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9_-]{8,}|pk_[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]{8,})\b"
+)
 
 
 def sanitize_error_message(message: str, secret: str | None = None) -> str:
@@ -406,3 +408,19 @@ class AnalysisCancelledError(Exception):
         self.message = message
         self.status_code = 499
         self.error_code = "analysis_cancelled"
+
+
+class ReportGenerationError(Exception):
+    """Raised when report building, schema validation, or persistence fails."""
+
+    def __init__(
+        self,
+        message: str = "Report generation failed.",
+        *,
+        status_code: int = 422,
+        error_code: str = "report_generation_error",
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.error_code = error_code

@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 import re
 import threading
+import time
 from typing import Any
 from uuid import uuid4
 
@@ -35,7 +36,7 @@ WORKFLOW_STEP_ORDER: tuple[str, ...] = (
     "validation",
 )
 
-_STORE_LOCK = threading.Lock()
+_STORE_LOCK = threading.RLock()
 _CANCEL_EVENTS: dict[str, threading.Event] = {}
 
 
@@ -61,11 +62,25 @@ def _record_path(analysis_id: str, settings: Settings) -> Path:
 
 def _write_record(record: dict[str, Any], settings: Settings) -> None:
     path = _record_path(record["analysis_id"], settings)
-    tmp_path = path.with_suffix(".tmp")
     payload = json.dumps(record, indent=2, default=str)
     with _STORE_LOCK:
-        tmp_path.write_text(payload, encoding="utf-8")
-        tmp_path.replace(path)
+        tmp_path = path.with_name(f"{path.stem}.{uuid4().hex[:8]}.tmp")
+        try:
+            tmp_path.write_text(payload, encoding="utf-8")
+            for attempt in range(5):
+                try:
+                    tmp_path.replace(path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.01 * (attempt + 1))
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
 
 
 def _read_record(analysis_id: str, settings: Settings) -> dict[str, Any]:
@@ -183,25 +198,27 @@ def _execute_analysis_job(
     secret = settings.get_llm_api_key()
 
     def _on_progress(step: str, step_status: str) -> None:
-        try:
-            current = _read_record(analysis_id, settings)
-        except AnalysisNotFoundError:
-            return
-        if current["status"] == "cancelled":
-            return
-        steps = dict(current.get("steps") or {})
-        steps[step] = step_status
-        current["steps"] = steps
-        current["updated_at"] = _now_iso()
-        if current["status"] == "queued":
-            current["status"] = "running"
-        _write_record(current, settings)
+        with _STORE_LOCK:
+            try:
+                current = _read_record(analysis_id, settings)
+            except AnalysisNotFoundError:
+                return
+            if current["status"] in {"cancelled", "cancelling"}:
+                return
+            steps = dict(current.get("steps") or {})
+            steps[step] = step_status
+            current["steps"] = steps
+            current["updated_at"] = _now_iso()
+            if current["status"] == "queued":
+                current["status"] = "running"
+            _write_record(current, settings)
 
     try:
-        rec = _read_record(analysis_id, settings)
-        rec["status"] = "running"
-        rec["updated_at"] = _now_iso()
-        _write_record(rec, settings)
+        with _STORE_LOCK:
+            rec = _read_record(analysis_id, settings)
+            rec["status"] = "running"
+            rec["updated_at"] = _now_iso()
+            _write_record(rec, settings)
 
         result = analyze_screenshot(
             screenshot_path,
@@ -213,35 +230,36 @@ def _execute_analysis_job(
             cancel_event=cancel_event,
         )
 
-        rec = _read_record(analysis_id, settings)
-        steps = dict(rec.get("steps") or {})
-        agent_statuses = ((result.get("execution_metadata") or {}).get("agents") or {})
-        for step_name, val in agent_statuses.items():
-            steps[step_name] = val
-        if not website_url:
-            steps["browser"] = "skipped"
-        if steps.get("image_processing") == "pending" and result.get("status") != "failed":
-            steps["image_processing"] = "success"
+        with _STORE_LOCK:
+            rec = _read_record(analysis_id, settings)
+            steps = dict(rec.get("steps") or {})
+            agent_statuses = ((result.get("execution_metadata") or {}).get("agents") or {})
+            for step_name, val in agent_statuses.items():
+                steps[step_name] = val
+            if not website_url:
+                steps["browser"] = "skipped"
+            if steps.get("image_processing") == "pending" and result.get("status") != "failed":
+                steps["image_processing"] = "success"
 
-        rec["steps"] = steps
-        rec["result"] = result
-        rec["summary_metrics"] = _compute_summary_metrics(result)
-        rec["completed_at"] = _now_iso()
-        rec["updated_at"] = rec["completed_at"]
+            rec["steps"] = steps
+            rec["result"] = result
+            rec["summary_metrics"] = _compute_summary_metrics(result)
+            rec["completed_at"] = _now_iso()
+            rec["updated_at"] = rec["completed_at"]
 
-        if cancel_event.is_set() or rec["status"] == "cancelling":
-            rec["status"] = "cancelled"
-            rec["error"] = "Analysis was cancelled by user."
-        else:
-            wf_status = result.get("status", "failed")
-            rec["status"] = "completed" if wf_status in {"success", "partial_success"} else "failed"
-            if wf_status == "failed":
-                errs = result.get("errors") or []
-                rec["error"] = (
-                    errs[0].get("message") if errs and isinstance(errs[0], dict) else result.get("summary")
-                )
+            if cancel_event.is_set() or rec["status"] == "cancelling":
+                rec["status"] = "cancelled"
+                rec["error"] = "Analysis was cancelled by user."
+            else:
+                wf_status = result.get("status", "failed")
+                rec["status"] = "completed" if wf_status in {"success", "partial_success"} else "failed"
+                if wf_status == "failed":
+                    errs = result.get("errors") or []
+                    rec["error"] = (
+                        errs[0].get("message") if errs and isinstance(errs[0], dict) else result.get("summary")
+                    )
 
-        _write_record(rec, settings)
+            _write_record(rec, settings)
     except Exception as exc:
         logger.exception("Analysis background execution failed: analysis_id=%s", analysis_id)
         try:

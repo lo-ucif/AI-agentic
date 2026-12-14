@@ -2,10 +2,12 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from app.api.routes.images import _read_upload_with_limit
 from app.core.config import Settings, get_settings
+from app.reporting import ReportManager
 from app.services.analysis_service import (
     cancel_analysis,
     delete_analysis,
@@ -92,3 +94,52 @@ def remove_analysis(
 ) -> dict[str, Any]:
     """Delete a stored analysis record."""
     return delete_analysis(analysis_id, settings=settings)
+
+
+@router.get("/analyses/{analysis_id}/report/json")
+def download_json_report(
+    analysis_id: str,
+    download: bool = Query(default=False),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Return or download the validated UTF-8 JSON report for an analysis."""
+    json_path = ReportManager(settings=settings).get_json_report_path(analysis_id)
+    content = json_path.read_text(encoding="utf-8")
+    headers = (
+        {"Content-Disposition": f'attachment; filename="report_{analysis_id}.json"'}
+        if download
+        else {}
+    )
+    return Response(
+        content=content,
+        media_type="application/json; charset=utf-8",
+        headers=headers,
+    )
+
+
+@router.get("/analyses/{analysis_id}/report/html")
+def view_or_download_html_report(
+    analysis_id: str,
+    download: bool = Query(default=False),
+    settings: Settings = Depends(get_settings),
+) -> HTMLResponse:
+    """Render or download the formatted UTF-8 HTML report for an analysis."""
+    html_path = ReportManager(settings=settings).get_html_report_path(analysis_id)
+    content = html_path.read_text(encoding="utf-8")
+    headers = (
+        {"Content-Disposition": f'attachment; filename="report_{analysis_id}.html"'}
+        if download
+        else {}
+    )
+    return HTMLResponse(content=content, headers=headers)
+
+
+@router.get("/analyses/{analysis_id}/report/assets/{filename}")
+def get_report_asset(
+    analysis_id: str,
+    filename: str,
+    settings: Settings = Depends(get_settings),
+) -> FileResponse:
+    """Serve screenshot assets referenced by a generated HTML report."""
+    asset_path = ReportManager(settings=settings).get_asset_path(analysis_id, filename)
+    return FileResponse(path=str(asset_path))

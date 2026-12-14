@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 11 — Frontend Integration (React + Vite + TypeScript + Tailwind CSS Dashboard)** (`POST /api/analyze`, `GET /api/analyses`, `GET /api/analyses/{id}`, `GET /api/analyses/{id}/status`, cooperative cancel/delete endpoints, real-time 10-step progress tracking, agent/browser/validation drilldowns, and persistent analysis history).
+> **Current Status:** **Phase 12 — Reporting System (JSON & HTML Reports)** (`backend/app/reporting/` Jinja2 & schema-validated UTF-8 reporting, unique `storage/reports/analysis_<id>/` persistence with `assets/` screenshot copies, `/api/analyses/{id}/report/{json,html}` download endpoints, and Dashboard Download/Open/Print actions).
 
 ---
 
@@ -24,7 +24,7 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 
 ## Technologies Used
 
-### Backend (Phases 01–11)
+### Backend (Phases 01–12)
 - **Python 3.11+** (tested with Python 3.13 via `uv`)
 - **uv** — fast Python environment and dependency manager
 - **FastAPI** & **Uvicorn** — API framework and ASGI server
@@ -140,7 +140,16 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   │   │   ├── recommendation_validator.py
 │   │   │   ├── quality_scorer.py
 │   │   │   └── validation_pipeline.py
-│   │   └── reports/             # Report generation (future phases)
+│   │   ├── reporting/           # Phase 12 JSON & HTML Reporting System
+│   │   │   ├── __init__.py
+│   │   │   ├── base_reporter.py
+│   │   │   ├── json_reporter.py
+│   │   │   ├── html_reporter.py
+│   │   │   ├── report_manager.py
+│   │   │   └── report_templates/
+│   │   │       ├── base.html
+│   │   │       └── report.html
+│   │   └── reports/             # Re-exports app.reporting APIs
 │   ├── storage/                 # Runtime uploads, processed, annotated, OCR & perception JSON
 │   ├── tests/
 │   │   ├── __init__.py
@@ -162,7 +171,8 @@ The backend is built with **Python + FastAPI**, and the frontend uses **React + 
 │   │   ├── test_error_handling.py
 │   │   ├── test_browser.py
 │   │   ├── test_validation.py
-│   │   └── test_analyses_api.py
+│   │   ├── test_analyses_api.py
+│   │   └── test_reporting.py
 │   ├── data/
 │   │   ├── browser_screenshots/ # Captured Playwright viewport/full-page/interaction PNGs
 │   │   └── examples/            # Sample inputs for future phases
@@ -523,6 +533,12 @@ Run only Phase 11 analysis API tests:
 
 ```powershell
 uv run pytest tests/test_analyses_api.py -v
+```
+
+Run only Phase 12 JSON & HTML reporting tests:
+
+```powershell
+uv run pytest tests/test_reporting.py -v
 ```
 
 ## Running the React Dashboard (Phase 11)

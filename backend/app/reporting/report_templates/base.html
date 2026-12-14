@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}{{ report.project_name }} — Report {{ report.analysis_id }}{% endblock %}</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Arabic", Arial, sans-serif;
+      line-height: 1.55;
+      font-size: 14px;
+    }
+    .container { max-width: 1080px; margin: 0 auto; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    h1, h2, h3, h4 { margin: 0 0 10px; color: var(--text); }
+    h1 { font-size: 22px; }
+    h2 { font-size: 17px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 14px; }
+    h3 { font-size: 15px; }
+    p { margin: 0 0 8px; }
+    .bidi { unicode-bidi: plaintext; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .kpi {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      background: #f8fafc;
+    }
+    .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .kpi-val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: capitalize;
+      border: 1px solid var(--border);
+      background: #f1f5f9;
+      color: #334155;
+    }
+    .sev-critical { background: #ffe4e6; color: #9f1239; border-color: #fecdd3; }
+    .sev-high { background: #ffedd5; color: #9a3412; border-color: #fed7aa; }
+    .sev-medium { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+    .sev-low { background: #e0f2fe; color: #075985; border-color: #bae6fd; }
+    .val-validated { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+    .val-needs_review, .val-uncertain { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+    .val-rejected { background: #ffe4e6; color: #9f1239; border-color: #fecdd3; }
+    .val-duplicate { background: #e0e7ff; color: #3730a3; border-color: #c7d2fe; }
+    .finding-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .finding-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .box { background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 13px; }
+    .screenshot-frame {
+      text-align: center;
+      background: #f1f5f9;
+      padding: 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .screenshot-frame img { max-width: 100%; max-height: 460px; border-radius: 6px; border: 1px solid #cbd5e1; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; }
+    th { background: #f8fafc; font-weight: 600; color: var(--muted); }
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding: 12px 0 24px; }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    {% block content %}{% endblock %}
+  </div>
+</body>
+</html>
