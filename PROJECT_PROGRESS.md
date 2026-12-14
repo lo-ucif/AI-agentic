@@ -15,6 +15,12 @@
 
 ## 2. Completed Features & Tasks
 
+### Groq Provider Migration & Live E2E Verification (Completed — 2026-12-14)
+- **Description:** Migrated the multi-agent backend back to Groq (`LLM_PROVIDER=groq`, `LLM_BASE_URL=https://api.groq.com/openai/v1`, `LLM_MODEL=openai/gpt-oss-20b`), adding `GROQ_API_KEY` environment support, removing DeepSeek-specific provider entries, honoring Groq `Retry-After` up to `16.0s` in `RateLimitManager`, and verifying live individual agents, LangGraph workflow, screenshot upload, and JSON/HTML reports.
+- **Files Modified:** `backend/app/core/config.py`, `backend/app/services/agent_credentials.py`, `backend/app/agents/perception_agent.py`, `backend/app/services/rate_limit_manager.py`, `backend/.env.example`, `backend/.env` (untracked, 8 new Groq `gsk_*` keys), `backend/tests/test_llm_config.py`, `PROJECT_PROGRESS.md`
+
+---
+
 ### TokenRouter Migration (Completed — 2026-12-14)
 - **Description:** Migrated the primary LLM provider from Groq to TokenRouter (`LLM_PROVIDER=tokenrouter`, `LLM_BASE_URL=https://api.tokenrouter.com/v1`, `LLM_MODEL=openai/gpt-oss-20b`) preserving existing OpenAI SDK integration, per-agent API key isolation, context controller, OCR/vision pipeline, LangGraph workflow, and React telemetry dashboard.
 - **Implementation Details:**

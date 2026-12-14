@@ -79,3 +79,20 @@ def test_sanitize_error_message_masks_keys() -> None:
     assert secret not in cleaned
     assert "sk-anothersecret12345" not in cleaned
     assert "[REDACTED]" in cleaned
+
+
+def test_config_reads_groq_api_key_and_resolves_default_groq_base_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify GROQ_API_KEY fallback and default Groq base URL resolution when LLM_PROVIDER=groq."""
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_groq_fallback_secret_987654")
+    monkeypatch.setenv("LLM_BASE_URL", "")
+    monkeypatch.setenv("LLM_MODEL", "openai/gpt-oss-20b")
+
+    cfg = Settings()
+    assert cfg.get_llm_api_key() == "gsk_groq_fallback_secret_987654"
+    assert cfg.resolve_llm_base_url() == "https://api.groq.com/openai/v1"
+    assert cfg.is_llm_configured() is True
+    cfg.validate_llm_config()

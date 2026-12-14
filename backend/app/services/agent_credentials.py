@@ -134,6 +134,8 @@ class AgentCredentialManager:
     def _allow_env_agent_overrides(self) -> bool:
         """Allow .env per-agent vars unless caller built Settings with explicit non-env key/model overrides."""
         env_key = os.getenv("LLM_API_KEY", "").strip()
+        if not env_key and os.getenv("LLM_PROVIDER", "").strip().lower() == "groq":
+            env_key = os.getenv("GROQ_API_KEY", "").strip()
         env_model = os.getenv("LLM_MODEL", "").strip()
         if env_key and self._settings.get_llm_api_key() != env_key:
             return False

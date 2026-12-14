@@ -88,7 +88,7 @@ class RateLimitManager:
         max_concurrent_per_key: int = 2,
         max_retries: int = 2,
         base_backoff_s: float = 0.35,
-        max_backoff_s: float = 8.0,
+        max_backoff_s: float = 16.0,
     ) -> None:
         self._lock = threading.RLock()
         self._max_concurrent = max(1, max_concurrent_per_key)

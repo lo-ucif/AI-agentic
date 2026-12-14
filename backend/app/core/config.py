@@ -14,10 +14,11 @@ from app.core.exceptions import LLMConfigurationError
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 load_dotenv(BACKEND_DIR / ".env", override=False)
 
+DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_TOKENROUTER_BASE_URL = "https://api.tokenrouter.com/v1"
 DEFAULT_PROVIDER_BASE_URLS: dict[str, str] = {
+    "groq": DEFAULT_GROQ_BASE_URL,
     "tokenrouter": DEFAULT_TOKENROUTER_BASE_URL,
-    "deepseek": "https://api.deepseek.com/v1",
 }
 
 
@@ -71,7 +72,13 @@ class Settings(BaseModel):
     phase: str = "01"
 
     llm_provider: str = Field(default_factory=lambda: _env_str("LLM_PROVIDER", ""))
-    llm_api_key: SecretStr = Field(default_factory=lambda: SecretStr(_env_str("LLM_API_KEY", "")))
+    llm_api_key: SecretStr = Field(
+        default_factory=lambda: SecretStr(
+            _env_str("LLM_API_KEY", "")
+            or (_env_str("GROQ_API_KEY", "") if _env_str("LLM_PROVIDER", "").lower() == "groq" else "")
+        )
+    )
+    groq_api_key: SecretStr = Field(default_factory=lambda: SecretStr(_env_str("GROQ_API_KEY", "")))
     llm_base_url: str = Field(
         default_factory=lambda: _env_str("LLM_BASE_URL", ""),
         validate_default=True,
