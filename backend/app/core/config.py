@@ -104,6 +104,20 @@ class Settings(BaseModel):
         validate_default=True,
     )
 
+    tesseract_cmd: str = Field(default_factory=lambda: _env_str("TESSERACT_CMD", ""))
+    ocr_default_language: str = Field(
+        default_factory=lambda: _env_str("OCR_DEFAULT_LANGUAGE", "eng+fra"),
+        validate_default=True,
+    )
+    ocr_default_psm: int = Field(
+        default_factory=lambda: _env_int("OCR_DEFAULT_PSM", 6),
+        validate_default=True,
+    )
+    ocr_dir: str = Field(
+        default_factory=lambda: _env_str("OCR_DIR", "storage/ocr"),
+        validate_default=True,
+    )
+
     @field_validator("llm_temperature")
     @classmethod
     def _validate_temperature(cls, value: float) -> float:
@@ -143,13 +157,28 @@ class Settings(BaseModel):
             raise ValueError("MAX_IMAGE_SIZE_MB must be greater than 0.")
         return value
 
-    @field_validator("upload_dir", "processed_dir", "annotated_dir")
+    @field_validator("upload_dir", "processed_dir", "annotated_dir", "ocr_dir")
     @classmethod
     def _validate_dir_not_empty(cls, value: str) -> str:
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("Storage directory path must not be empty.")
         return cleaned
+
+    @field_validator("ocr_default_language")
+    @classmethod
+    def _validate_ocr_language(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("OCR_DEFAULT_LANGUAGE must not be empty.")
+        return cleaned
+
+    @field_validator("ocr_default_psm")
+    @classmethod
+    def _validate_ocr_psm(cls, value: int) -> int:
+        if not 0 <= value <= 13:
+            raise ValueError("OCR_DEFAULT_PSM must be between 0 and 13.")
+        return value
 
     @field_validator("supported_image_formats")
     @classmethod
@@ -182,6 +211,10 @@ class Settings(BaseModel):
     def get_annotated_dir(self) -> Path:
         """Return resolved annotated image directory, creating it if missing."""
         return self._resolve_dir(self.annotated_dir)
+
+    def get_ocr_dir(self) -> Path:
+        """Return resolved OCR result directory, creating it if missing."""
+        return self._resolve_dir(self.ocr_dir)
 
     def get_llm_api_key(self) -> str:
         """Return the raw API key string without exposing it in repr/logs."""

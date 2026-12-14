@@ -205,3 +205,52 @@ class ImageOperationError(ImageProcessingError):
 
     def __init__(self, message: str = "Invalid image processing operation.") -> None:
         super().__init__(message, status_code=400, error_code="image_operation_error")
+
+
+class OCRError(Exception):
+    """Base exception for Tesseract OCR configuration and execution errors."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 500,
+        error_code: str = "ocr_error",
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.error_code = error_code
+
+
+class TesseractNotInstalledError(OCRError):
+    """Raised when Tesseract OCR executable is missing or not reachable."""
+
+    def __init__(
+        self,
+        message: str = (
+            "Tesseract OCR executable was not found. Install Tesseract OCR and/or set TESSERACT_CMD."
+        ),
+    ) -> None:
+        super().__init__(message, status_code=503, error_code="tesseract_not_installed")
+
+
+class OCRLanguageError(OCRError):
+    """Raised when a requested OCR language code is invalid or its tessdata pack is missing."""
+
+    def __init__(self, message: str = "Requested OCR language is invalid or unavailable.") -> None:
+        super().__init__(message, status_code=400, error_code="ocr_language_error")
+
+
+class OCRExecutionError(OCRError):
+    """Raised when Tesseract fails while processing an image."""
+
+    def __init__(self, message: str = "OCR text extraction failed.") -> None:
+        super().__init__(message, status_code=500, error_code="ocr_execution_error")
+
+
+class OCRResultNotFoundError(OCRError):
+    """Raised when previously saved OCR results for an image_id do not exist."""
+
+    def __init__(self, message: str = "OCR results not found for this image.") -> None:
+        super().__init__(message, status_code=404, error_code="ocr_result_not_found")

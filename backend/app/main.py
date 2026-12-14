@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes import router as api_v1_router
 from app.core.config import settings
-from app.core.exceptions import ImageProcessingError, LLMError
+from app.core.exceptions import ImageProcessingError, LLMError, OCRError
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title=settings.project_name,
     debug=settings.debug,
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
 )
 
@@ -64,6 +64,19 @@ async def image_processing_error_handler(
     _: Request, exc: ImageProcessingError
 ) -> JSONResponse:
     """Convert ImageProcessingError exceptions into structured HTTP responses."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "success": False,
+            "error": exc.error_code,
+            "detail": exc.message,
+        },
+    )
+
+
+@app.exception_handler(OCRError)
+async def ocr_error_handler(_: Request, exc: OCRError) -> JSONResponse:
+    """Convert OCRError exceptions into structured HTTP responses."""
     return JSONResponse(
         status_code=exc.status_code,
         content={

@@ -38,3 +38,4 @@ frontend/dist/
 backend/storage/uploads/*
 backend/storage/processed/*
 backend/storage/annotated/*
+backend/storage/ocr/*

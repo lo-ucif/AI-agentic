@@ -7,13 +7,59 @@
 ## 1. Current Project Status
 
 - **Project:** Usability Evaluator — Agentic AI System for Automatic Usability Evaluation of Graphical Interfaces
-- **Current Phase:** **PHASE 02 — LLM API Integration** (Completed & Verified)
-- **Overall Completion Progress:** `2` phases completed (Phase 01 Project Setup + Phase 02 LLM API Integration; Phase 03+ awaiting user specification/approval).
+- **Current Phase:** **PHASE 04 — OCR Integration** (Completed & Verified)
+- **Overall Completion Progress:** `4` phases completed (Phase 01 Setup + Phase 02 LLM API + Phase 03 Image Processing + Phase 04 OCR Integration; Phase 05+ awaiting user specification/approval).
 - **Last Updated:** 2026-12-14
 
 ---
 
 ## 2. Completed Features & Tasks
+
+### Phase 04 — OCR Integration (Completed — 2026-12-14)
+- **Description:** Integrated Tesseract OCR (`pytesseract`) into the backend to extract visible text, bounding boxes, layout hierarchy, and confidence scores from uploaded or preprocessed screenshots, without using any LLM, RAG, embeddings, or AI agents.
+- **Implementation Details:**
+  - Updated `backend/app/core/config.py` and `backend/.env.example` with `TESSERACT_CMD`, `OCR_DEFAULT_LANGUAGE` (`eng+fra` in template, `eng` in local `backend/.env` due to host tessdata), `OCR_DEFAULT_PSM` (`6`), and `OCR_DIR` (`storage/ocr`).
+  - Added `OCRError`, `TesseractNotInstalledError` (503), `OCRLanguageError` (400), `OCRExecutionError` (500), and `OCRResultNotFoundError` (404) in `backend/app/core/exceptions.py`, plus FastAPI exception handler in `backend/app/main.py`.
+  - Created `backend/app/ocr/ocr_models.py` (`BoundingBox`, `ImageDimensions`, `OCRWord`, `OCRTextElement`, `OCRExtractionRequest`, `OCRExtractionResult`, `OCRStatusResponse`).
+  - Created `backend/app/ocr/ocr_engine.py` (Tesseract resolution via `TESSERACT_CMD` or `PATH`, version/language detection, `+`-language code validation, `pytesseract.image_to_data(..., output_type=Output.DICT)` execution).
+  - Created `backend/app/ocr/text_extractor.py` (filters empty text and invalid/negative confidences, clamps bounding boxes within image dimensions, preserves page/block/par/line/word indices).
+  - Created `backend/app/ocr/text_processor.py` (whitespace normalization, deterministic reading-order sorting, line grouping with union bounding boxes while preserving word coordinates).
+  - Created `backend/app/ocr/ocr_service.py` (`extract_text`, `OCRService.get_status`, `OCRService.extract_for_image_id` preferring processed images when available and persisting `.ocr.json`, `OCRService.get_results`).
+  - Migrated `backend/app/api/routes.py` cleanly into `backend/app/api/routes/` (`__init__.py`, `llm.py`, `images.py`, `ocr.py`) exposing `GET /api/v1/ocr/status`, `POST /api/v1/ocr/{image_id}/extract`, and `GET /api/v1/ocr/{image_id}/results`.
+  - Created `backend/tests/test_ocr.py` covering Tesseract availability, valid screenshot OCR, blank image handling, missing path, unsupported format, confidence/box clamping, `eng+fra` config/validation, API endpoints, and missing Tesseract error handling.
+- **Files Created or Modified:**
+  - Created: `backend/app/ocr/ocr_models.py`, `backend/app/ocr/ocr_engine.py`, `backend/app/ocr/text_extractor.py`, `backend/app/ocr/text_processor.py`, `backend/app/ocr/ocr_service.py`, `backend/app/api/routes/__init__.py`, `backend/app/api/routes/llm.py`, `backend/app/api/routes/images.py`, `backend/app/api/routes/ocr.py`, `backend/tests/test_ocr.py`, `backend/storage/ocr/`
+  - Modified: `backend/app/ocr/__init__.py`, `backend/app/core/config.py`, `backend/app/core/exceptions.py`, `backend/app/main.py`, `backend/.env.example`, `backend/.env`, `.gitignore`, `README.md`, `PROJECT_PROGRESS.md`
+  - Deleted: `backend/app/api/routes.py` (replaced by modular `backend/app/api/routes/` package)
+- **Tests Performed & Results:**
+  - `uv run pytest -v` (from `backend/`): **75 passed, 1 skipped in 2.91s** (all 9 tests in `tests/test_ocr.py` passed).
+  - Live ASGI server check (`uvicorn app.main:app --host 127.0.0.1 --port 8768`):
+    - `GET /api/v1/ocr/status` -> `200 OK` (`available: true`, `version: "5.5.3.20260724"`, `supported_languages: ["eng", "osd"]`)
+    - `POST /api/v1/images/upload` -> `200 OK`
+    - `POST /api/v1/ocr/{image_id}/extract` -> `200 OK` (`total_detected_words: 7`, `full_text: "Welcome to our website\nLogin\nEmail\nPassword"`, 4 line elements with bounding boxes and 95–96% confidences, `processing_time_ms: 170`)
+    - `GET /api/v1/ocr/{image_id}/results` -> `200 OK` (matched extracted payload)
+
+---
+
+### Phase 03 — Image Processing (Completed — 2026-12-14)
+- **Description:** Implemented modular screenshot upload, security validation, OpenCV loading, metadata extraction, preprocessing, preliminary quality analysis, manual bounding-box annotation, and FastAPI image endpoints without any OCR, UI element detection, or AI agents.
+- **Implementation Details:**
+  - Updated `backend/app/core/config.py` and `backend/.env.example` with `MAX_IMAGE_SIZE_MB=10`, `UPLOAD_DIR`, `PROCESSED_DIR`, `ANNOTATED_DIR`, and `SUPPORTED_IMAGE_FORMATS=PNG,JPG,JPEG,WEBP`.
+  - Added `ImageProcessingError` hierarchy in `backend/app/core/exceptions.py` and exception handler in `backend/app/main.py`.
+  - Implemented `backend/app/vision/image_validator.py` (filename sanitization, path traversal prevention, size/extension checks, Pillow+OpenCV binary content verification, UUID-based storage + `.meta.json` sidecar).
+  - Implemented `backend/app/vision/image_loader.py` (OpenCV loading, existence/decode verification, dimensions/channels/format inspection).
+  - Implemented `backend/app/vision/image_metadata.py` (width, height, aspect ratio, channels, format, color mode, file size across RGB, RGBA, and Grayscale).
+  - Implemented `backend/app/vision/image_preprocessor.py` (aspect-preserving resize, grayscale, normalization, brightness/contrast analysis, color space conversion, cropping, and separate lossless PNG output).
+  - Implemented `backend/app/vision/image_quality.py` (resolution tier, brightness, contrast, Laplacian variance blur indicator, descriptive warnings, non-evaluative disclaimer).
+  - Implemented `backend/app/vision/image_annotator.py` (caller-supplied bounding boxes, rectangles, labels, and saving on image copies).
+  - Added FastAPI endpoints: `POST /api/v1/images/upload`, `GET /api/v1/images/{image_id}/metadata`, `POST /api/v1/images/{image_id}/preprocess`, `GET /api/v1/images/{image_id}/quality`, and `GET /api/v1/images/{image_id}/preview`.
+- **Files Created or Modified:**
+  - Created: `backend/app/vision/image_validator.py`, `backend/app/vision/image_loader.py`, `backend/app/vision/image_metadata.py`, `backend/app/vision/image_preprocessor.py`, `backend/app/vision/image_quality.py`, `backend/app/vision/image_annotator.py`, `backend/tests/test_image_loader.py`, `backend/tests/test_image_validator.py`, `backend/tests/test_image_metadata.py`, `backend/tests/test_image_preprocessor.py`, `backend/tests/test_image_quality.py`, `backend/storage/{uploads,processed,annotated}/`
+  - Modified: `backend/app/vision/__init__.py`, `backend/app/core/config.py`, `backend/app/core/exceptions.py`, `backend/app/main.py`, `backend/.env.example`, `backend/.env`, `.gitignore`
+- **Tests Performed & Results:**
+  - 28 dedicated tests across `test_image_loader.py`, `test_image_validator.py`, `test_image_metadata.py`, `test_image_preprocessor.py`, and `test_image_quality.py` all passed (included in the 75-test suite).
+
+---
 
 ### Phase 02 — LLM API Integration (Completed — 2026-12-14)
 - **Description:** Establish a provider-independent OpenAI-compatible LLM connection layer (`LLMClient` + `LLMService`), environment-based configuration with validation and secret protection, structured error handling, FastAPI status/test endpoints, and mocked + optional live verification tests without implementing any AI agents, vision/OCR, LangGraph, or frontend code.
@@ -92,14 +138,14 @@
 
 ## 3. Features Currently Being Developed
 
-- None (Phase 02 is complete; awaiting user instructions/approval for Phase 03).
+- None (Phase 04 is complete; awaiting user instructions/approval for Phase 05).
 
 ---
 
 ## 4. Pending Tasks
 
-- **Phase 03+ (Not Started — awaiting user specification):**
-  - Implement the 7 specialized AI agents (`backend/app/agents/`):
+- **Phase 05+ (Not Started — awaiting user specification):**
+  - Implement the 7 specialized AI agents (`backend/app/agents/`) using System Prompts (no RAG, embeddings, or vector databases):
     1. Interface Perception Agent
     2. Layout Analysis Agent
     3. Accessibility Agent
@@ -107,12 +153,11 @@
     5. Interaction Simulation Agent
     6. Recommendation Agent
     7. Validation Agent
-  - Implement image/OCR utilities (`backend/app/vision/`).
   - Implement accessibility and heuristic checks (`backend/app/checks/`).
   - Implement LangGraph multi-agent orchestration (`backend/app/graph/`).
   - Implement Playwright interaction scenarios (`backend/app/browser/`).
   - Implement structured report generation (`backend/app/reports/`).
-  - Implement evaluation API endpoints (`backend/app/api/`).
+  - Implement evaluation API endpoints (`backend/app/api/routes/`).
   - Implement React + Vite + TypeScript frontend (`frontend/`).
 
 ---
@@ -129,21 +174,24 @@
 8. **Secret Protection & Dynamic Env Validation:** `Settings.llm_api_key` uses `pydantic.SecretStr`, `Field(..., validate_default=True)` ensures `default_factory` environment variables are validated, and `sanitize_error_message()` strips API key patterns before logging or returning HTTP errors.
 9. **Per-Agent Model Flexibility:** `LLMClient.chat_completion` and `LLMService` methods accept optional `model`, `temperature`, `max_tokens`, and `timeout` overrides so future agents can target different models as needed.
 10. **Preserved Phase 01 `/health` Contract:** `GET /health` continues returning `phase: "01"` to preserve existing Phase 01 tests untouched.
+11. **Secure Image Storage & Lossless Preprocessed Outputs:** Uploads are saved under UUID filenames with `.meta.json` sidecars for original filename persistence; preprocessed outputs are saved separately as lossless PNGs so original uploads stay unmodified.
+12. **Modular API Routes Package:** Migrated `backend/app/api/routes.py` into `backend/app/api/routes/` (`__init__.py`, `llm.py`, `images.py`, `ocr.py`) preserving the `/api/v1` router import path in `app/main.py`.
+13. **OCR Language Validation & Non-LLM Extraction:** `ocr_engine.py` validates `+`-separated language codes against `pytesseract.get_languages()` and strictly uses `pytesseract.image_to_data` without LLM post-processing, RAG, or translation.
+14. **No RAG / Embeddings Architecture Constraint:** Future AI agents will use System Prompts only; no RAG, embeddings, or vector databases will be introduced.
 
 ---
 
 ## 6. Known Issues, Limitations & Environment Notes
 
-- **Local `.env` File:** `backend/.env` is configured locally (gitignored) for Groq; `.env.example` remains blank for keys/provider/model so secrets are never committed.
-- **Groq Model Availability:** Verified against live Groq `/models` endpoint on 2026-12-14 that `llama-3.3-70b-versatile` returned 404 (`model_not_found`) on the configured key, while `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, and `qwen/qwen3.8-27b` are active (`openai/gpt-oss-20b` is configured in local `backend/.env`).
-- **Tesseract OCR:** `tesseract v5.5.3.20260724` is installed on this host at `C:\Program Files\Tesseract-OCR\tesseract.exe`, though OCR functionality is not yet implemented. New machines still require installing the Tesseract binary separately from `pytesseract`.
-- **Text-Only Scope in Phase 02:** No multimodal/image payloads, OCR pipelines, or agent logic exist yet by design.
+- **Tesseract Language Packs on Host:** `tesseract v5.5.3.20260724` is installed at `C:\Program Files\Tesseract-OCR\tesseract.exe` with `eng` and `osd` in `tessdata/`. French (`fra.traineddata`) is NOT installed on this host yet, so local `backend/.env` uses `OCR_DEFAULT_LANGUAGE=eng` (while `backend/.env.example` documents `eng+fra`). Requesting `fra` or `eng+fra` on a machine without `fra.traineddata` returns a clear 400 `ocr_language_error` explaining how to install it.
+- **Tesseract PSM Behavior on Bordered UI Boxes:** With `OCR_DEFAULT_PSM=6` (single uniform text block), Tesseract may ignore single words enclosed inside tight high-contrast rectangular borders if treated as non-text graphics; callers can override `psm` (e.g., `3` or `11`) per extraction request via `POST /api/v1/ocr/{image_id}/extract`.
+- **Phase 05+ Scope Not Implemented:** No AI agents, system prompts, LangGraph workflows, Playwright scenarios, or frontend code exist yet by design.
 
 ---
 
 ## 7. Exact Next Steps for Next Agent
 
-1. Read this file and confirm the current directory layout (`backend/app/`, `backend/app/services/`, `backend/tests/`, `frontend/`, `docs/`).
-2. Wait for or read the user's **Phase 03** specification before modifying code.
-3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (38 mocked unit tests) remains green without spending API credits.
-4. Reuse `LLMClient` / `LLMService` in `backend/app/services/` when building Phase 03+ agents, and update `PROJECT_PROGRESS.md` immediately after completing any new task or phase.
+1. Read this file and confirm the current directory layout (`backend/app/{api/routes,core,services,vision,ocr}/`, `backend/storage/`, `backend/tests/`, `frontend/`, `docs/`).
+2. Wait for or read the user's **Phase 05** specification before modifying code.
+3. Run `Push-Location backend; uv run pytest -v; Pop-Location` before making changes to verify the baseline (75 unit/OCR tests) remains green without spending LLM API credits.
+4. Consume `app.vision`, `app.ocr.ocr_service`, and `app.services.llm_service` when building Phase 05+ agents (System Prompts only — no RAG/embeddings/vector DBs), and update `PROJECT_PROGRESS.md` immediately after completing each task.

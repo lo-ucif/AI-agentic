@@ -1,14 +1,13 @@
-"""API routes for LLM connection testing (Phase 02) and image processing (Phase 03)."""
+"""Phase 03 API routes for image upload, metadata, preprocessing, quality, and preview."""
 
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ImageTooLargeError
-from app.services.llm_service import LLMService, get_llm_service
 from app.vision.image_loader import detect_image_format
 from app.vision.image_metadata import extract_image_metadata
 from app.vision.image_preprocessor import preprocess_image_file
@@ -21,45 +20,7 @@ from app.vision.image_validator import (
     save_validated_upload,
 )
 
-router = APIRouter(prefix="/api/v1")
-
-
-class LLMStatusResponse(BaseModel):
-    """Non-sensitive view of the active LLM configuration."""
-
-    configured: bool
-    provider: str | None = None
-    model: str | None = None
-    base_url: str | None = None
-    temperature: float
-    max_tokens: int
-    timeout: float
-
-
-class LLMTestRequest(BaseModel):
-    """Request payload for testing LLM text generation."""
-
-    prompt: str = Field(
-        ...,
-        min_length=1,
-        description="Text prompt sent to the configured LLM provider.",
-        examples=["Explain what usability means in UI/UX design."],
-    )
-
-    @field_validator("prompt")
-    @classmethod
-    def _validate_non_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Prompt must not be empty or whitespace only.")
-        return value
-
-
-class LLMTestResponse(BaseModel):
-    """Response payload returned by the LLM test endpoint."""
-
-    success: bool = True
-    model: str
-    response: str
+router = APIRouter(tags=["Images"])
 
 
 class CropBoxRequest(BaseModel):
@@ -86,34 +47,6 @@ class ImagePreprocessRequest(BaseModel):
     color_space: str | None = None
 
 
-@router.get("/llm/status", response_model=LLMStatusResponse, tags=["LLM"])
-def get_llm_status(settings: Settings = Depends(get_settings)) -> LLMStatusResponse:
-    """Return configured LLM provider and model without exposing the API key."""
-    return LLMStatusResponse(
-        configured=settings.is_llm_configured(),
-        provider=settings.llm_provider or None,
-        model=settings.llm_model or None,
-        base_url=settings.llm_base_url or None,
-        temperature=settings.llm_temperature,
-        max_tokens=settings.llm_max_tokens,
-        timeout=settings.llm_timeout,
-    )
-
-
-@router.post("/llm/test", response_model=LLMTestResponse, tags=["LLM"])
-def test_llm_connection(
-    payload: LLMTestRequest,
-    service: LLMService = Depends(get_llm_service),
-) -> LLMTestResponse:
-    """Send a test prompt to the configured LLM and return its generated response."""
-    result = service.generate_response(payload.prompt)
-    return LLMTestResponse(
-        success=result["success"],
-        model=result["model"],
-        response=result["content"],
-    )
-
-
 async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
     """Read uploaded file incrementally and reject early if it exceeds max_bytes."""
     chunks: list[bytes] = []
@@ -135,7 +68,7 @@ async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-@router.post("/images/upload", tags=["Images"])
+@router.post("/images/upload")
 async def upload_image(
     file: UploadFile = File(...),
     settings: Settings = Depends(get_settings),
@@ -161,7 +94,7 @@ async def upload_image(
     }
 
 
-@router.get("/images/{image_id}/metadata", tags=["Images"])
+@router.get("/images/{image_id}/metadata")
 def get_image_metadata(
     image_id: str,
     settings: Settings = Depends(get_settings),
@@ -177,7 +110,7 @@ def get_image_metadata(
     }
 
 
-@router.post("/images/{image_id}/preprocess", tags=["Images"])
+@router.post("/images/{image_id}/preprocess")
 def preprocess_image(
     image_id: str,
     payload: ImagePreprocessRequest,
@@ -207,7 +140,7 @@ def preprocess_image(
     }
 
 
-@router.get("/images/{image_id}/quality", tags=["Images"])
+@router.get("/images/{image_id}/quality")
 def get_image_quality(
     image_id: str,
     settings: Settings = Depends(get_settings),
@@ -223,7 +156,7 @@ def get_image_quality(
     }
 
 
-@router.get("/images/{image_id}/preview", tags=["Images"])
+@router.get("/images/{image_id}/preview")
 def preview_image(
     image_id: str,
     variant: Literal["original", "processed"] = Query(default="original"),
