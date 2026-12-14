@@ -125,11 +125,17 @@ class LLMInvalidModelError(LLMError):
 class LLMProviderError(LLMError):
     """Raised for unexpected upstream LLM provider errors."""
 
-    def __init__(self, message: str = "The LLM provider returned an unexpected error.") -> None:
+    def __init__(
+        self,
+        message: str = "The LLM provider returned an unexpected error.",
+        *,
+        status_code: int = 502,
+        error_code: str = "provider_error",
+    ) -> None:
         super().__init__(
             message,
-            status_code=502,
-            error_code="provider_error",
+            status_code=status_code,
+            error_code=error_code,
         )
 
 
@@ -152,6 +158,29 @@ class InvalidLLMResponseError(LLMError):
             message,
             status_code=502,
             error_code="INVALID_LLM_RESPONSE",
+        )
+
+
+class LLMJSONValidationError(LLMProviderError):
+    """Raised when the LLM provider rejects structured JSON output (e.g. Groq json_validate_failed)."""
+
+    def __init__(
+        self,
+        message: str = "LLM provider failed to validate structured JSON output.",
+        *,
+        status_code: int = 400,
+        error_code: str = "json_validate_failed",
+        agent_name: str | None = None,
+        failed_generation: str | None = None,
+    ) -> None:
+        super().__init__(
+            message,
+            status_code=status_code,
+            error_code=error_code,
+        )
+        self.agent_name = agent_name
+        self.failed_generation = (
+            sanitize_error_message(failed_generation) if failed_generation else None
         )
 
 

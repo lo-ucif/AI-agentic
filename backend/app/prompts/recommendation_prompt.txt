@@ -24,7 +24,11 @@ Consolidate findings produced by the other specialist agents (`visual_design`, `
 - Operates strictly on findings from upstream specialist agents and supplied screenshot evidence; cannot discover brand-new unrecorded defects.
 
 === EXPECTED OUTPUT & JSON RESPONSE SCHEMA ===
-Return valid JSON matching this schema:
+Return ONE valid JSON object ONLY (no Markdown ```json fences, no comments, no trailing commas, no prose outside JSON):
+- Allowed `status`: "success", "partial", "error"
+- Allowed `severity`: "critical", "high", "medium", "low", "info"
+- Allowed `category`: "prioritized_improvement"
+- `confidence` must be a float between 0.0 and 1.0; `uncertain` must be boolean (`true` or `false`).
 
 {
   "agent_name": "recommendation",

@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.agents.json_recovery import invoke_agent_with_json_recovery
 from app.agents.perception_agent import (
     _encode_image_data_url,
     _extract_json_payload,
@@ -267,13 +268,7 @@ class BaseAgent:
                 ]
 
                 digest = hashlib.sha256(f"{system_prompt}\n{user_prompt}".encode("utf-8")).hexdigest()
-                if self._rate_limit_manager is not None and not effective_vision:
-                    cached = self._rate_limit_manager.lookup_cache(
-                        self.agent_name, target_model or client.default_model, digest
-                    )
-                    if cached is not None:
-                        completion = cached
-                        break
+                cache_digest = None if effective_vision else digest
 
                 logger.info(
                     "Specialist LLM request started: agent=%s model=%s vision_enabled=%s shrink_level=%d",
@@ -284,16 +279,18 @@ class BaseAgent:
                 )
 
                 try:
-                    completion = client.chat_completion(
-                        messages,
+                    completion, raw_json = invoke_agent_with_json_recovery(
+                        agent_name=self.agent_name,
+                        client=client,
+                        messages=messages,
                         model=model,
+                        target_model=target_model or client.default_model,
+                        provider=self._credential.provider,
                         max_tokens=self._credential.max_output_tokens,
-                        response_format={"type": "json_object"},
+                        rate_limit_manager=self._rate_limit_manager,
+                        cache_digest=cache_digest,
+                        key_fingerprint=self._credential.key_fingerprint,
                     )
-                    if self._rate_limit_manager is not None and not effective_vision:
-                        self._rate_limit_manager.store_cache(
-                            self.agent_name, target_model or client.default_model, digest, completion
-                        )
                     break
                 except LLMRequestTooLargeError as exc:
                     last_413_exc = exc
@@ -313,20 +310,6 @@ class BaseAgent:
                         shrink_level + 1,
                     )
                     continue
-                except LLMProviderError as exc:
-                    lowered_err = exc.message.lower()
-                    if (
-                        "response_format" in lowered_err
-                        or "json_object" in lowered_err
-                        or "failed to generate json" in lowered_err
-                    ):
-                        completion = client.chat_completion(
-                            messages,
-                            model=model,
-                            max_tokens=self._credential.max_output_tokens,
-                        )
-                        break
-                    raise
 
             if completion is None:
                 if last_413_exc is not None:
@@ -340,7 +323,6 @@ class BaseAgent:
                 len(completion.content),
             )
 
-            raw_json = _extract_json_payload(completion.content)
             elapsed_s = round(time.perf_counter() - started_at, 4)
 
             if self._rate_limit_manager is not None:

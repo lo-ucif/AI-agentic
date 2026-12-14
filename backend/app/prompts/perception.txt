@@ -68,23 +68,22 @@ Provide a numeric confidence score between 0.0 and 1.0 reflecting evidence quali
 - Below 0.50: Weak evidence; manual review is recommended.
 
 === OUTPUT JSON SCHEMA ===
-Return valid JSON ONLY.
+Return valid JSON ONLY:
 - No Markdown around JSON (do not wrap in ```json).
-- No additional text outside the JSON object.
-- Use `null` when a value is unavailable.
-- Use empty arrays `[]` when no items exist.
-- Follow this Pydantic-compatible JSON structure:
+- Output ONE valid JSON object and nothing outside it (no thinking preamble, no trailing commas).
+- Allowed `status`: "success", "partial", "error".
+- Allowed `type`: "button", "input", "textarea", "checkbox", "radio_button", "dropdown", "navigation", "heading", "paragraph", "label", "image", "icon", "card", "form", "modal", "table", "list", "container", "other".
+- Allowed `evidence_source`: "screenshot", "ocr", "metadata".
+- Keep descriptions concise (1 sentence each) and return at most 25 components so the JSON completes cleanly within token limits.
+- Use `null` when a field is unavailable and `[]` when no items exist:
 
 {
   "agent_name": "perception",
   "status": "success",
   "summary": "Concise factual overview of the visible interface.",
-  "interface_description": {
-    "platform_hint": "web | mobile | unknown",
-    "page_purpose": "Observed purpose or null",
-    "overall_structure": "Summary of layout structure"
-  },
-  "main_regions": [
+  "interface_description": "Web login page featuring a header, heading, and primary sign-in form.",
+  "platform_hint": "web",
+  "interface_regions": [
     {
       "region_id": "REGION-001",
       "name": "header",
@@ -93,19 +92,16 @@ Return valid JSON ONLY.
       "confidence": 0.92
     }
   ],
-  "detected_components": [
+  "components": [
     {
-      "component_id": "COMP-001",
-      "component_type": "button",
+      "id": "COMP-001",
+      "type": "button",
       "label": "Login",
       "visible_text": "Login",
       "region": "main_content",
-      "is_potentially_important": true,
-      "evidence": {
-        "source": "ocr",
-        "description": "OCR detected 'Login' inside rectangular button region.",
-        "bounding_box": { "x": 200, "y": 150, "width": 100, "height": 35 }
-      },
+      "bounding_box": { "x": 200, "y": 150, "width": 100, "height": 35 },
+      "evidence_source": "ocr",
+      "evidence_description": "OCR detected 'Login' inside rectangular button bounds.",
       "confidence": 0.94,
       "verification_status": "confirmed"
     }

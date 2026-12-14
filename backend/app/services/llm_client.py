@@ -25,12 +25,14 @@ from app.core.exceptions import (
     LLMConnectionError,
     LLMEmptyResponseError,
     LLMInvalidModelError,
+    LLMJSONValidationError,
     LLMProviderError,
     LLMRateLimitError,
     LLMRequestTooLargeError,
     LLMTimeoutError,
     sanitize_error_message,
 )
+from app.schemas.agent_outputs import is_reasoning_model
 
 from app.services.agent_credentials import (
     AgentCredentialConfig,
@@ -50,6 +52,7 @@ class LLMCompletionResult:
     content: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    finish_reason: str | None = None
 
 
 def _extract_retry_after(exc: APIStatusError) -> float | None:
@@ -82,6 +85,45 @@ def _extract_usage(response: Any) -> tuple[int | None, int | None]:
         output_tokens = getattr(usage, "output_tokens", None)
 
     return input_tokens, output_tokens
+
+
+def _extract_json_validation_details(
+    exc: APIStatusError,
+    api_key: str,
+) -> tuple[bool, str, str | None]:
+    """Inspect provider 400 body for json_validate_failed and sanitized failed_generation."""
+    err_code = "json_validate_failed"
+    failed_gen: str | None = None
+    body: dict[str, Any] = {}
+    response = getattr(exc, "response", None)
+    if response is not None:
+        try:
+            parsed = response.json()
+            if isinstance(parsed, dict):
+                body = parsed
+        except Exception:
+            body = {}
+
+    err_obj = body.get("error") if isinstance(body.get("error"), dict) else {}
+    raw_code = str(err_obj.get("code") or "").strip().lower()
+    raw_msg = str(err_obj.get("message") or str(exc))
+    raw_failed = err_obj.get("failed_generation")
+    if isinstance(raw_failed, str) and raw_failed.strip():
+        failed_gen = sanitize_error_message(raw_failed.strip(), api_key)
+
+    lowered = raw_msg.lower()
+    is_json_err = (
+        raw_code in {"json_validate_failed", "invalid_json_output"}
+        or "failed to validate json" in lowered
+        or "failed to generate json" in lowered
+        or "response_format" in lowered
+        or "json_schema" in lowered
+        or "json_object" in lowered
+        or failed_gen is not None
+    )
+    if raw_code:
+        err_code = raw_code
+    return is_json_err, err_code, failed_gen
 
 
 def _looks_like_too_large(message: str) -> bool:
@@ -193,6 +235,7 @@ class LLMClient:
         max_tokens: int | None = None,
         timeout: float | None = None,
         response_format: dict[str, Any] | None = None,
+        reasoning_effort: str | None = None,
     ) -> LLMCompletionResult:
         """Send a chat completion request and return normalized text and metadata."""
         if not messages:
@@ -228,6 +271,8 @@ class LLMClient:
         }
         if response_format is not None:
             create_kwargs["response_format"] = response_format
+        if reasoning_effort is not None and is_reasoning_model(target_model):
+            create_kwargs["reasoning_effort"] = reasoning_effort
 
         def _invoke_once() -> Any:
             try:
@@ -290,6 +335,23 @@ class LLMClient:
                     raise LLMInvalidModelError(
                         f"Model '{target_model}' is invalid or unsupported by the provider."
                     ) from exc
+                is_json_err, err_code, failed_gen = _extract_json_validation_details(exc, self._api_key)
+                if is_json_err:
+                    preview = (failed_gen or "")[:240]
+                    logger.warning(
+                        "Provider JSON validation failed: agent=%s model=%s code=%s failed_gen_preview=%r",
+                        self._agent_name or "shared",
+                        target_model,
+                        err_code,
+                        preview,
+                    )
+                    raise LLMJSONValidationError(
+                        f"LLM provider rejected structured JSON ({err_code}): {safe_msg}",
+                        status_code=400,
+                        error_code=err_code,
+                        agent_name=self._agent_name,
+                        failed_generation=failed_gen,
+                    ) from exc
                 raise LLMProviderError(f"LLM provider rejected the request: {safe_msg}") from exc
             except APIStatusError as exc:
                 safe_msg = sanitize_error_message(str(exc), self._api_key)
@@ -338,14 +400,16 @@ class LLMClient:
 
         input_tokens, output_tokens = _extract_usage(response)
         response_model = getattr(response, "model", None) or target_model
+        finish_reason = getattr(choices[0], "finish_reason", None)
         elapsed_ms = (time.perf_counter() - started_at) * 1000.0
 
         logger.info(
-            "LLM response received model=%s elapsed_ms=%.1f input_tokens=%s output_tokens=%s",
+            "LLM response received model=%s elapsed_ms=%.1f input_tokens=%s output_tokens=%s finish_reason=%s",
             response_model,
             elapsed_ms,
             input_tokens,
             output_tokens,
+            finish_reason,
         )
 
         return LLMCompletionResult(
@@ -353,4 +417,5 @@ class LLMClient:
             content=content.strip(),
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            finish_reason=str(finish_reason) if finish_reason is not None else None,
         )

@@ -26,7 +26,11 @@ Analyze graphical interface screenshots, OCR spatial coordinates, image quality 
 - Do not evaluate WCAG legal compliance, runtime interaction bugs, or non-visual accessibility attributes.
 
 === EXPECTED OUTPUT & JSON RESPONSE SCHEMA ===
-Return valid JSON matching this schema:
+Return ONE valid JSON object ONLY (no Markdown ```json fences, no comments, no trailing commas, no prose outside JSON):
+- Allowed `status`: "success", "partial", "error"
+- Allowed `severity`: "critical", "high", "medium", "low", "info"
+- Allowed `category`: "visual_hierarchy", "color_consistency", "typography", "spacing_alignment", "component_consistency", "visual_balance"
+- `confidence` must be a float between 0.0 and 1.0; `uncertain` must be boolean (`true` or `false`).
 
 {
   "agent_name": "visual_design",
@@ -35,7 +39,7 @@ Return valid JSON matching this schema:
   "findings": [
     {
       "issue": "Clear description of the visual design problem.",
-      "category": "visual_hierarchy | color_consistency | typography | spacing_alignment | component_consistency | visual_balance",
+      "category": "visual_hierarchy",
       "severity": "high",
       "evidence": "Specific visible or coordinate evidence from the screenshot/OCR.",
       "recommendation": "Actionable visual design improvement.",

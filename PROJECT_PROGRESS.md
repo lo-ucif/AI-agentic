@@ -15,6 +15,18 @@
 
 ## 2. Completed Features & Tasks
 
+### LLM JSON Validation & Safe Recovery Fix (Completed — 2026-12-14)
+- **Description:** Diagnosed and fixed `HTTP 400 - Failed to validate JSON` (`json_validate_failed`) on Groq (`openai/gpt-oss-20b`), primarily triggered in `ux_heuristics` due to reasoning tokens exhausting tight output token budgets (`700–900`) and provider/prompt validation gaps.
+- **Implementation Details:**
+  - Created `backend/app/schemas/agent_outputs.py` (`RawSpecialistFindingSchema`, `RawHeuristicEvaluationSchema`, `SpecialistRawOutputSchema`, `UXHeuristicsRawOutputSchema`, `PerceptionRawOutputSchema`, `validate_agent_json_payload`, `parse_json_object_strict`, `is_reasoning_model`, `provider_supports_json_schema`, `build_response_format`).
+  - Added `LLMJSONValidationError` (`error_code="json_validate_failed"` with sanitized `failed_generation`) in `backend/app/core/exceptions.py`, updated `LLMClient.chat_completion` (`reasoning_effort` support only for reasoning models + Groq `failed_generation` parsing + `finish_reason` capture), and centralized bounded JSON recovery in `backend/app/agents/json_recovery.py` shared by `BaseAgent` and `InterfacePerceptionAgent`.
+  - Updated `DEFAULT_AGENT_OUTPUT_BUDGETS` (`1600–2200` tokens) in `agent_credentials.py` / `.env.example` and standardized all 7 active system prompts (`perception.txt` and `*_prompt.txt`) to remove pipe placeholders and forbid non-JSON text/fences.
+- **Files Created or Modified:**
+  - Created: `backend/app/schemas/agent_outputs.py`, `backend/app/agents/json_recovery.py`, `backend/tests/test_json_validation_recovery.py`
+  - Modified: `backend/app/core/exceptions.py`, `backend/app/services/agent_credentials.py`, `backend/app/services/llm_client.py`, `backend/app/agents/base_agent.py`, `backend/app/agents/perception_agent.py`, `backend/app/prompts/perception.txt`, `backend/app/prompts/*_prompt.txt`, `backend/.env.example`, `PROJECT_PROGRESS.md`
+
+---
+
 ### Agent Context & API Optimization (Completed — 2026-12-14)
 - **Description:** Refactored the 7-agent pipeline to isolate per-agent API keys and model/token budgets, eliminate unnecessary context and OCR forwarding via a centralized `AgentContextController`, optimize OCR locally before LLM invocation, enforce independent per-key rate-limit queues with HTTP 429 exponential backoff and HTTP 413 shrink-and-retry, and expose secret-safe optimization telemetry on `GET /api/system/agents-status` and the React dashboard.
 - **Implementation Details:**

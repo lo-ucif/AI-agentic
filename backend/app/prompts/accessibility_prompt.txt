@@ -25,7 +25,11 @@ Analyze graphical interface screenshots, image metadata, OCR results, and Percep
 - Clearly document missing visual or DOM evidence in `"limitations"`.
 
 === EXPECTED OUTPUT & JSON RESPONSE SCHEMA ===
-Return valid JSON matching this schema:
+Return ONE valid JSON object ONLY (no Markdown ```json fences, no comments, no trailing commas, no prose outside JSON):
+- Allowed `status`: "success", "partial", "error"
+- Allowed `severity`: "critical", "high", "medium", "low", "info"
+- Allowed `category`: "text_readability", "color_contrast", "missing_labels", "keyboard_accessibility", "color_only_cues", "touch_target_size"
+- `confidence` must be a float between 0.0 and 1.0; `uncertain` must be boolean (`true` or `false`).
 
 {
   "agent_name": "accessibility",
@@ -34,7 +38,7 @@ Return valid JSON matching this schema:
   "findings": [
     {
       "issue": "Clear description of the accessibility barrier.",
-      "category": "text_readability | color_contrast | missing_labels | keyboard_accessibility | color_only_cues | touch_target_size",
+      "category": "missing_labels",
       "severity": "high",
       "evidence": "Observable evidence from screenshot, OCR, or metadata.",
       "recommendation": "Specific accessibility remediation.",

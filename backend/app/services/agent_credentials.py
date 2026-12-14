@@ -31,13 +31,13 @@ DEFAULT_AGENT_INPUT_BUDGETS: dict[str, int] = {
 }
 
 DEFAULT_AGENT_OUTPUT_BUDGETS: dict[str, int] = {
-    "perception": 900,
-    "visual_design": 700,
-    "usability": 700,
-    "accessibility": 700,
-    "ux_heuristics": 900,
-    "content_architecture": 700,
-    "recommendation": 800,
+    "perception": 2000,
+    "visual_design": 1600,
+    "usability": 1600,
+    "accessibility": 1600,
+    "ux_heuristics": 2200,
+    "content_architecture": 1600,
+    "recommendation": 1800,
 }
 
 

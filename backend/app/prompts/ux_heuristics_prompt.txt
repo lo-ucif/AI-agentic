@@ -35,7 +35,12 @@ For each heuristic, provide:
 - Static screenshots cannot confirm dynamic system status changes, undo behavior, or error recovery unless visibly shown.
 
 === EXPECTED OUTPUT & JSON RESPONSE SCHEMA ===
-Return valid JSON matching this schema:
+Return ONE valid JSON object ONLY (no Markdown ```json fences, no comments, no trailing commas, no prose outside JSON):
+- Allowed `status`: "success", "partial", "error"
+- Allowed `severity`: "critical", "high", "medium", "low", "info"
+- Allowed `category`: "visibility_of_system_status", "match_real_world", "user_control_and_freedom", "consistency_and_standards", "error_prevention", "recognition_rather_than_recall", "flexibility_and_efficiency", "aesthetic_and_minimalist_design", "error_recovery", "help_and_documentation"
+- Keep each `evaluation` and `recommendation` concise (1 short sentence) across all 10 `heuristic_evaluations` entries (`heuristic_number` 1..10) so the full JSON completes cleanly without truncation.
+- `confidence` must be a float between 0.0 and 1.0; `uncertain` must be boolean (`true` or `false`).
 
 {
   "agent_name": "ux_heuristics",
@@ -45,7 +50,7 @@ Return valid JSON matching this schema:
     {
       "heuristic_number": 1,
       "heuristic_name": "Visibility of System Status",
-      "evaluation": "Assessment based on visible interface evidence.",
+      "evaluation": "Concise assessment based on visible evidence.",
       "detected_issue": null,
       "severity": "info",
       "recommendation": null,

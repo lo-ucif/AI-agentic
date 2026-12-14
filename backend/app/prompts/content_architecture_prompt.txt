@@ -25,7 +25,11 @@ Analyze extracted OCR text, Perception component labels, and visual layout cues 
 - Without domain business rules or multi-page navigation maps, only observable on-screen content organization can be evaluated.
 
 === EXPECTED OUTPUT & JSON RESPONSE SCHEMA ===
-Return valid JSON matching this schema:
+Return ONE valid JSON object ONLY (no Markdown ```json fences, no comments, no trailing commas, no prose outside JSON):
+- Allowed `status`: "success", "partial", "error"
+- Allowed `severity`: "critical", "high", "medium", "low", "info"
+- Allowed `category`: "content_clarity", "text_hierarchy", "confusing_labels", "information_grouping", "missing_or_redundant_info", "content_organization"
+- `confidence` must be a float between 0.0 and 1.0; `uncertain` must be boolean (`true` or `false`).
 
 {
   "agent_name": "content_architecture",
@@ -34,7 +38,7 @@ Return valid JSON matching this schema:
   "findings": [
     {
       "issue": "Clear description of the content or IA issue.",
-      "category": "content_clarity | text_hierarchy | confusing_labels | information_grouping | missing_or_redundant_info | content_organization",
+      "category": "content_clarity",
       "severity": "medium",
       "evidence": "Exact OCR text or component evidence.",
       "recommendation": "Specific copy or IA improvement.",

@@ -26,7 +26,11 @@ Evaluate graphical interface screenshots, OCR labels, and Perception outputs to 
 - Keep focus on practical ease of use rather than low-level CSS or WCAG ratios.
 
 === EXPECTED OUTPUT & JSON RESPONSE SCHEMA ===
-Return valid JSON matching this schema:
+Return ONE valid JSON object ONLY (no Markdown ```json fences, no comments, no trailing commas, no prose outside JSON):
+- Allowed `status`: "success", "partial", "error"
+- Allowed `severity`: "critical", "high", "medium", "low", "info"
+- Allowed `category`: "ease_of_use", "navigation", "unnecessary_interactions", "user_flow", "button_clarity", "information_organization"
+- `confidence` must be a float between 0.0 and 1.0; `uncertain` must be boolean (`true` or `false`).
 
 {
   "agent_name": "usability",
@@ -35,7 +39,7 @@ Return valid JSON matching this schema:
   "findings": [
     {
       "issue": "Clear description of the usability problem.",
-      "category": "ease_of_use | navigation | unnecessary_interactions | user_flow | button_clarity | information_organization",
+      "category": "navigation",
       "severity": "medium",
       "evidence": "Visible evidence from screenshot, OCR text, or Perception output.",
       "recommendation": "Concrete improvement to reduce user friction.",
