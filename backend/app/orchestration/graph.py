@@ -1,5 +1,6 @@
 """LangGraph StateGraph construction, compilation, and public analyze_screenshot entry point."""
 
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -21,9 +22,16 @@ def build_analysis_graph(
     *,
     agents: dict[str, Any] | None = None,
     settings: Settings | None = None,
+    progress_callback: Callable[[str, str], None] | None = None,
+    cancel_event: Any | None = None,
 ) -> CompiledStateGraph:
     """Build and compile the LangGraph multi-agent UI/UX analysis workflow."""
-    nodes = build_nodes(agents=agents, settings=settings)
+    nodes = build_nodes(
+        agents=agents,
+        settings=settings,
+        progress_callback=progress_callback,
+        cancel_event=cancel_event,
+    )
 
     workflow = StateGraph(AnalysisState)
     for node_name, node_fn in nodes.items():
@@ -60,6 +68,8 @@ def analyze_screenshot(
     agents: dict[str, Any] | None = None,
     settings: Settings | None = None,
     initial_overrides: dict[str, Any] | None = None,
+    progress_callback: Callable[[str, str], None] | None = None,
+    cancel_event: Any | None = None,
 ) -> dict[str, Any]:
     """Initialize workflow state, invoke compiled LangGraph, and return unified JSON result."""
     initial_state = create_initial_state(
@@ -74,8 +84,13 @@ def analyze_screenshot(
 
     compiled = (
         get_compiled_graph()
-        if agents is None and settings is None
-        else build_analysis_graph(agents=agents, settings=settings)
+        if agents is None and settings is None and progress_callback is None and cancel_event is None
+        else build_analysis_graph(
+            agents=agents,
+            settings=settings,
+            progress_callback=progress_callback,
+            cancel_event=cancel_event,
+        )
     )
     final_state = compiled.invoke(initial_state)
 

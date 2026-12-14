@@ -386,3 +386,23 @@ class ValidationPipelineError(Exception):
         self.message = message
         self.status_code = status_code
         self.error_code = error_code
+
+
+class AnalysisNotFoundError(Exception):
+    """Raised when a requested persisted analysis run ID cannot be found."""
+
+    def __init__(self, message: str = "Analysis record not found.") -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = 404
+        self.error_code = "analysis_not_found"
+
+
+class AnalysisCancelledError(Exception):
+    """Raised internally when an active analysis run is cancelled by the user."""
+
+    def __init__(self, message: str = "Analysis was cancelled by user.") -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = 499
+        self.error_code = "analysis_cancelled"

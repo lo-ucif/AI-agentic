@@ -40,4 +40,5 @@ backend/storage/processed/*
 backend/storage/annotated/*
 backend/storage/ocr/*
 backend/storage/perception/*
+backend/storage/analyses/*
 backend/data/browser_screenshots/*

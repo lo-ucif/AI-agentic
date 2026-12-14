@@ -18,7 +18,12 @@ from app.agents import (
 )
 from app.browser import run_browser_analysis
 from app.core.config import Settings, get_settings
-from app.core.exceptions import AgentInputError, InvalidLLMResponseError, ValidationPipelineError
+from app.core.exceptions import (
+    AgentInputError,
+    AnalysisCancelledError,
+    InvalidLLMResponseError,
+    ValidationPipelineError,
+)
 from app.ocr.ocr_models import OCRExtractionResult
 from app.ocr.ocr_service import extract_text
 from app.orchestration.error_handler import build_error_record, handle_node_exception
@@ -86,11 +91,24 @@ def build_nodes(
     *,
     agents: dict[str, Any] | None = None,
     settings: Settings | None = None,
+    progress_callback: Callable[[str, str], None] | None = None,
+    cancel_event: Any | None = None,
 ) -> dict[str, Callable[[AnalysisState], dict[str, Any]]]:
     """Create LangGraph node callables wired to existing Phase 06 & 07 agent instances."""
     cfg = settings or get_settings()
     secret = cfg.get_llm_api_key()
     overrides = agents or {}
+
+    def _notify(step: str, status: str) -> None:
+        if progress_callback is not None:
+            try:
+                progress_callback(step, status)
+            except Exception:
+                pass
+
+    def _check_cancelled() -> None:
+        if cancel_event is not None and getattr(cancel_event, "is_set", None) and cancel_event.is_set():
+            raise AnalysisCancelledError()
 
     def _get_perception_agent() -> Any:
         return overrides.get("perception") or InterfacePerceptionAgent(settings=cfg)
@@ -114,6 +132,8 @@ def build_nodes(
         raw_path = (state.get("screenshot_path") or "").strip()
 
         try:
+            _check_cancelled()
+            _notify("image_processing", "running")
             existing_meta = state.get("image_metadata")
             existing_ocr = state.get("ocr_text")
             existing_quality = state.get("image_quality")
@@ -147,6 +167,10 @@ def build_nodes(
                 meta_dict = existing_meta
                 ocr_dict = existing_ocr
 
+            _notify("image_processing", "success")
+            _check_cancelled()
+            _notify("perception", "running")
+
             p_input = PerceptionInput.from_sources(
                 image_id=image_id,
                 metadata=meta_obj,
@@ -165,6 +189,7 @@ def build_nodes(
                     "; ".join(validated.errors) or "Perception agent returned error status."
                 )
 
+            _notify("perception", "success")
             return {
                 "image_metadata": meta_dict,
                 "image_quality": quality_dict,
@@ -173,6 +198,7 @@ def build_nodes(
                 "agent_statuses": {"perception": "success"},
             }
         except Exception as exc:
+            _notify("perception", "failed")
             logger.warning("Perception node failed: workflow_id=%s", state.get("workflow_id"))
             return handle_node_exception(
                 "perception",
@@ -191,6 +217,8 @@ def build_nodes(
             img_arg = resolved_path if resolved_path and resolved_path.is_file() else None
 
             try:
+                _check_cancelled()
+                _notify(agent_name, "running")
                 agent_input = _build_specialist_input(state)
                 agent = _get_specialist_agent(agent_name)
                 raw_res = agent.run(agent_input, image_path=img_arg)
@@ -199,11 +227,13 @@ def build_nodes(
                     raise InvalidLLMResponseError(
                         f"Agent '{agent_name}' returned error status."
                     )
+                _notify(agent_name, "success")
                 return {
                     result_key: validated.model_dump(),
                     "agent_statuses": {agent_name: "success"},
                 }
             except Exception as exc:
+                _notify(agent_name, "failed")
                 logger.warning(
                     "Specialist node failed: agent=%s workflow_id=%s",
                     agent_name,
@@ -224,9 +254,12 @@ def build_nodes(
         """Run optional Playwright browser analysis when website_url is supplied (Mode B)."""
         target_url = (state.get("website_url") or "").strip()
         if not target_url:
+            _notify("browser", "skipped")
             return {"browser_result": None}
 
         try:
+            _check_cancelled()
+            _notify("browser", "running")
             runner = overrides.get("browser") or run_browser_analysis
             opts = dict(state.get("browser_options") or {})
             if callable(runner):
@@ -237,11 +270,13 @@ def build_nodes(
             else:
                 browser_res = runner.run(target_url)
 
+            _notify("browser", "success")
             return {
                 "browser_result": browser_res,
                 "agent_statuses": {"browser": "success"},
             }
         except Exception as exc:
+            _notify("browser", "failed")
             logger.warning("Browser analysis failed (preserving screenshot results): url=%s", target_url)
             return handle_node_exception(
                 "browser",
@@ -255,12 +290,15 @@ def build_nodes(
         """Consolidate successful specialist findings and optional browser evidence."""
         browser_res = state.get("browser_result")
         if not has_usable_specialist_results(state) and browser_res is None:
+            _notify("recommendation", "skipped")
             return {
                 "recommendation_result": None,
                 "agent_statuses": {"recommendation": "skipped"},
             }
 
         try:
+            _check_cancelled()
+            _notify("recommendation", "running")
             successful_results = get_successful_specialist_results(state)
             statuses = state.get("agent_statuses", {})
             unavailable = [
@@ -284,11 +322,13 @@ def build_nodes(
             validated = _validate_specialist_result("recommendation", raw_res)
             if validated.status == "error":
                 raise InvalidLLMResponseError("Recommendation agent returned error status.")
+            _notify("recommendation", "success")
             return {
                 "recommendation_result": validated.model_dump(),
                 "agent_statuses": {"recommendation": "success"},
             }
         except Exception as exc:
+            _notify("recommendation", "failed")
             logger.warning("Recommendation node failed: workflow_id=%s", state.get("workflow_id"))
             return handle_node_exception(
                 "recommendation",
@@ -311,6 +351,8 @@ def build_nodes(
             "recommendations": state.get("recommendation_result"),
         }
         try:
+            _check_cancelled()
+            _notify("validation", "running")
             runner = overrides.get("validation")
             if runner is None:
                 val_res = run_validation_pipeline(analysis_snapshot, settings=cfg)
@@ -322,11 +364,13 @@ def build_nodes(
             if not isinstance(val_res, dict):
                 raise ValidationPipelineError("Validation runner returned invalid non-dict output.")
 
+            _notify("validation", "success")
             return {
                 "validation_result": val_res,
                 "agent_statuses": {"validation": "success"},
             }
         except Exception as exc:
+            _notify("validation", "failed")
             logger.warning("Validation node failed (preserving original analysis): workflow_id=%s", state.get("workflow_id"))
             err_rec = build_error_record("validation", exc, stage="validation", secret=secret)
             failure_payload = {

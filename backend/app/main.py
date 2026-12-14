@@ -5,11 +5,20 @@ from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import router as api_v1_router
+from app.api.routes.analyses import router as analyses_router
 from app.core.config import settings
-from app.core.exceptions import ImageProcessingError, LLMError, OCRError
+from app.core.exceptions import (
+    AnalysisNotFoundError,
+    BrowserError,
+    ImageProcessingError,
+    LLMError,
+    OCRError,
+    ValidationPipelineError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +43,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title=settings.project_name,
     debug=settings.debug,
-    version="0.4.0",
+    version="0.5.0",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.get_cors_origins(),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -87,6 +104,45 @@ async def ocr_error_handler(_: Request, exc: OCRError) -> JSONResponse:
     )
 
 
+@app.exception_handler(BrowserError)
+async def browser_error_handler(_: Request, exc: BrowserError) -> JSONResponse:
+    """Convert BrowserError exceptions into structured HTTP responses."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "success": False,
+            "error": exc.error_code,
+            "detail": exc.message,
+        },
+    )
+
+
+@app.exception_handler(ValidationPipelineError)
+async def validation_error_handler(_: Request, exc: ValidationPipelineError) -> JSONResponse:
+    """Convert ValidationPipelineError exceptions into structured HTTP responses."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "success": False,
+            "error": exc.error_code,
+            "detail": exc.message,
+        },
+    )
+
+
+@app.exception_handler(AnalysisNotFoundError)
+async def analysis_not_found_handler(_: Request, exc: AnalysisNotFoundError) -> JSONResponse:
+    """Convert AnalysisNotFoundError exceptions into 404 JSON responses."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "success": False,
+            "error": exc.error_code,
+            "detail": exc.message,
+        },
+    )
+
+
 @app.get("/health")
 def health_check() -> dict[str, str]:
     """Return basic service health status."""
@@ -98,3 +154,4 @@ def health_check() -> dict[str, str]:
 
 
 app.include_router(api_v1_router)
+app.include_router(analyses_router)

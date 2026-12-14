@@ -152,6 +152,16 @@ class Settings(BaseModel):
         default_factory=lambda: _env_str("BROWSER_SCREENSHOTS_DIR", "data/browser_screenshots"),
         validate_default=True,
     )
+    analyses_dir: str = Field(
+        default_factory=lambda: _env_str("ANALYSES_DIR", "storage/analyses"),
+        validate_default=True,
+    )
+    cors_origins: str = Field(
+        default_factory=lambda: _env_str(
+            "CORS_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173",
+        )
+    )
 
     validation_confidence_high: float = Field(
         default_factory=lambda: _env_float("VALIDATION_CONFIDENCE_HIGH", 0.90),
@@ -216,6 +226,7 @@ class Settings(BaseModel):
         "ocr_dir",
         "perception_dir",
         "browser_screenshots_dir",
+        "analyses_dir",
     )
     @classmethod
     def _validate_dir_not_empty(cls, value: str) -> str:
@@ -309,6 +320,14 @@ class Settings(BaseModel):
     def get_browser_screenshots_dir(self) -> Path:
         """Return resolved browser screenshots directory, creating it if missing."""
         return self._resolve_dir(self.browser_screenshots_dir)
+
+    def get_analyses_dir(self) -> Path:
+        """Return resolved analysis runs storage directory, creating it if missing."""
+        return self._resolve_dir(self.analyses_dir)
+
+    def get_cors_origins(self) -> list[str]:
+        """Return allowed CORS frontend origins."""
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     def get_llm_api_key(self) -> str:
         """Return the raw API key string without exposing it in repr/logs."""

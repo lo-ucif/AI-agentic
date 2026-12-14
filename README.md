@@ -2,7 +2,7 @@
 
 An Agentic AI system for automatic usability evaluation of graphical interfaces (Web and Mobile). The system is designed to analyze interface screenshots, detect usability issues, evaluate accessibility and usability heuristics, and produce structured reports with evidence and actionable recommendations.
 
-> **Current Status:** **Phase 10 — Validation & Quality Assurance** (Modular validation pipeline verifying evidence, estimated confidence, severity proportionality, cross-agent duplicate grouping, contradiction & functional-vs-usability consistency, recommendation relevance, and 0–100 analysis quality scoring integrated into LangGraph).
+> **Current Status:** **Phase 11 — Frontend Integration (React + Vite + TypeScript + Tailwind CSS Dashboard)** (`POST /api/analyze`, `GET /api/analyses`, `GET /api/analyses/{id}`, `GET /api/analyses/{id}/status`, cooperative cancel/delete endpoints, real-time 10-step progress tracking, agent/browser/validation drilldowns, and persistent analysis history).
 
 ---
 
@@ -18,13 +18,13 @@ In future phases, a **LangGraph** workflow will coordinate 7 specialized AI agen
 6. **Recommendation Agent** — generates prioritized, actionable UX/UI improvement recommendations.
 7. **Validation Agent** — cross-checks findings, evidence, and final report consistency.
 
-The backend is built with **Python + FastAPI**, and the `frontend/` directory is reserved for a **React + Vite + TypeScript** client in later phases.
+The backend is built with **Python + FastAPI**, and the frontend uses **React + Vite + TypeScript + Tailwind CSS** (`frontend/`).
 
 ---
 
 ## Technologies Used
 
-### Backend (Phases 01–10)
+### Backend (Phases 01–11)
 - **Python 3.11+** (tested with Python 3.13 via `uv`)
 - **uv** — fast Python environment and dependency manager
 - **FastAPI** & **Uvicorn** — API framework and ASGI server
@@ -161,7 +161,8 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   │   ├── test_parallel_execution.py
 │   │   ├── test_error_handling.py
 │   │   ├── test_browser.py
-│   │   └── test_validation.py
+│   │   ├── test_validation.py
+│   │   └── test_analyses_api.py
 │   ├── data/
 │   │   ├── browser_screenshots/ # Captured Playwright viewport/full-page/interaction PNGs
 │   │   └── examples/            # Sample inputs for future phases
@@ -169,8 +170,17 @@ The backend is built with **Python + FastAPI**, and the `frontend/` directory is
 │   ├── pyproject.toml           # Project metadata and dependencies
 │   ├── requirements.txt         # Exported pinned dependencies
 │   └── uv.lock                  # Reproducible uv lockfile
-├── frontend/
-│   └── README.md                # Placeholder for future React + Vite + TS app
+├── frontend/                    # Phase 11 React + Vite + TypeScript + Tailwind Dashboard
+│   ├── src/
+│   │   ├── components/          # layout, dashboard, upload, analysis, results, validation
+│   │   ├── pages/               # Dashboard, NewAnalysis, AnalysisDetails, History
+│   │   ├── services/            # Axios API client & analysisService
+│   │   ├── hooks/               # useAnalysisPolling
+│   │   ├── types/               # TypeScript API contracts
+│   │   └── utils/               # Validation & formatting helpers
+│   ├── .env.example
+│   ├── package.json
+│   └── README.md
 ├── docs/
 │   ├── LANGGRAPH_ORCHESTRATION.md # Phase 08 LangGraph architecture & Mermaid diagram
 │   ├── BROWSER_AUTOMATION.md      # Phase 09 Playwright automation & Mermaid diagram
@@ -508,6 +518,31 @@ Run only Phase 10 validation & quality assurance tests:
 ```powershell
 uv run pytest tests/test_validation.py -v
 ```
+
+Run only Phase 11 analysis API tests:
+
+```powershell
+uv run pytest tests/test_analyses_api.py -v
+```
+
+## Running the React Dashboard (Phase 11)
+
+Start the backend in Terminal 1:
+
+```powershell
+cd backend
+uv run uvicorn app.main:app --reload
+```
+
+Start the frontend in Terminal 2:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173` in your browser.
 
 To run the optional live integration tests using your configured `backend/.env`:
 
